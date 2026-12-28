@@ -2,13 +2,13 @@
 # deploy.sh
 # Purpose: Deploy or update K2 (the K5 daemon) in namespace k2
 # Scope: Applies manifest.yaml and waits for the StatefulSet; doesn't apply storage-classes.yaml or
-#     build images
+#     backup.yaml, and doesn't build images
 # Overview: Checks that StorageClass local-path-retain and Secret harbor-creds exist and stops with a
 #     message if not, then applies the manifest and waits for the rollout. Safe to run again. It deletes
 #     nothing and neither reads nor prints a secret's content.
 # Dependencies: kubectl with admin access to the cluster; the image tag in manifest.yaml pushed to Harbor
 # Usage: ./apps/k2/deploy.sh
-# Related: manifest.yaml, storage-classes.yaml, build.sh, README.md
+# Related: manifest.yaml, storage-classes.yaml, backup.yaml, build.sh, README.md
 
 set -euo pipefail
 

@@ -13,7 +13,7 @@
 # Dependencies: StorageClass local-path-retain (storage-classes.yaml); Secret harbor-creds (image pull
 #     secret, kubernetes.io/dockerconfigjson), created out of band and never committed.
 # Usage: ./apps/k2/deploy.sh
-# Related: storage-classes.yaml, deploy.sh, Dockerfile, build.sh, README.md
+# Related: storage-classes.yaml, deploy.sh, backup.yaml, Dockerfile, build.sh, README.md
 apiVersion: v1
 kind: Namespace
 metadata:

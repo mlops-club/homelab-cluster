@@ -1,0 +1,142 @@
+# backup.yaml
+# Purpose: Daily encrypted backup of the K2 volume to the NAS
+# Scope: ConfigMap, PersistentVolumeClaim, CronJob and NetworkPolicy for the backup in namespace k2
+# Overview: Every day at 09:30 UTC a pod on cluster-node-2 mounts the K2 volume read-only, copies each
+#     SQLite database consistently while the daemon runs, checks the copies, and writes one archive
+#     encrypted with age to the NAS. The newest 14 archives are kept. Any error fails the job. The pod
+#     has no Kubernetes token and no network access (the node mounts the NAS), and the K2 pod never
+#     mounts the backup claim. The job fails until AGE_RECIPIENT holds a real age public key; the
+#     private key stays with the owner, outside the cluster, git and the NAS.
+# Dependencies: manifest.yaml applied and k2-0 running, StorageClass nas-nfs-retain
+#     (storage-classes.yaml), Secret harbor-creds, image k2-backup (build.sh)
+# Interfaces: ConfigMap k2-backup: AGE_RECIPIENT (public key, safe to commit), KEEP (archives kept)
+# Usage: kubectl apply -f apps/k2/backup.yaml
+#     kubectl -n k2 create job --from=cronjob/k2-backup k2-backup-manual-1   # run it once
+# Related: backup/k2_backup.py, backup-reader.yaml, storage-classes.yaml, README.md (Backup)
+apiVersion: v1
+data:
+  AGE_RECIPIENT: REPLACE_WITH_YOUR_AGE_PUBLIC_KEY
+  KEEP: '14'
+kind: ConfigMap
+metadata:
+  labels:
+    app.kubernetes.io/part-of: k2
+  name: k2-backup
+  namespace: k2
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  labels:
+    app.kubernetes.io/part-of: k2
+  name: k2-backup
+  namespace: k2
+spec:
+  accessModes:
+  - ReadWriteMany
+  resources:
+    requests:
+      storage: 50Gi
+  storageClassName: nas-nfs-retain
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  labels:
+    app.kubernetes.io/part-of: k2
+  name: k2-backup-no-egress
+  namespace: k2
+spec:
+  egress: []
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: k2-backup
+  policyTypes:
+  - Egress
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  labels:
+    app.kubernetes.io/part-of: k2
+  name: k2-backup
+  namespace: k2
+spec:
+  concurrencyPolicy: Forbid
+  failedJobsHistoryLimit: 7
+  jobTemplate:
+    spec:
+      activeDeadlineSeconds: 7200
+      backoffLimit: 1
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: k2-backup
+            app.kubernetes.io/part-of: k2
+        spec:
+          affinity:
+            nodeAffinity:
+              requiredDuringSchedulingIgnoredDuringExecution:
+                nodeSelectorTerms:
+                - matchExpressions:
+                  - key: kubernetes.io/hostname
+                    operator: In
+                    values:
+                    - cluster-node-2
+          automountServiceAccountToken: false
+          containers:
+          - env:
+            - name: TMPDIR
+              value: /scratch
+            envFrom:
+            - configMapRef:
+                name: k2-backup
+            image: cr.priv.mlops-club.org/k2/k2-backup:1-age1.4.0
+            imagePullPolicy: IfNotPresent
+            name: backup
+            resources:
+              limits:
+                memory: 1Gi
+              requests:
+                cpu: 100m
+                memory: 128Mi
+            securityContext:
+              allowPrivilegeEscalation: false
+              capabilities:
+                drop:
+                - ALL
+              readOnlyRootFilesystem: true
+            volumeMounts:
+            - mountPath: /data
+              name: data
+              readOnly: true
+            - mountPath: /backup
+              name: backup
+            - mountPath: /scratch
+              name: scratch
+          imagePullSecrets:
+          - name: harbor-creds
+          restartPolicy: Never
+          securityContext:
+            fsGroup: 10000
+            fsGroupChangePolicy: OnRootMismatch
+            runAsGroup: 0
+            runAsNonRoot: true
+            runAsUser: 10000
+            seccompProfile:
+              type: RuntimeDefault
+          volumes:
+          - name: data
+            persistentVolumeClaim:
+              claimName: data-k2-0
+              readOnly: true
+          - name: backup
+            persistentVolumeClaim:
+              claimName: k2-backup
+          - emptyDir:
+              sizeLimit: 10Gi
+            name: scratch
+  schedule: 30 9 * * *
+  startingDeadlineSeconds: 43200
+  successfulJobsHistoryLimit: 7
+  timeZone: Etc/UTC

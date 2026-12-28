@@ -1,9 +1,9 @@
 # k2
 
-**Purpose**: Build the K2 image and deploy K2 on the homelab cluster
+**Purpose**: Build the K2 images and deploy, back up and restore K2 on the homelab cluster
 
-**Scope**: `apps/k2/`: the k2-agents image, the Kubernetes objects in namespace `k2`, and a cluster-wide
-    StorageClass
+**Scope**: `apps/k2/`: the k2-agents and k2-backup images, the Kubernetes objects in namespace `k2`,
+    and two cluster-wide StorageClasses
 
 **Overview**: K2 runs as one `k2-daemon` replica (StatefulSet `k2`) with the Claude Code CLI and uv
     on its PATH, served at https://k2.priv.mlops-club.org through `traefik-private`. The image
@@ -11,16 +11,18 @@
     by `TARGETARCH` and checksum-pinned, so one buildx build produces a `linux/amd64` + `linux/arm64`
     index as the cluster's Container Image Rules require. K2 is published as K5 by
     [AlakazamLabs](https://github.com/AlakazamLabs/K5); the binary, the namespace, the Service and the
-    URL keep the name K2.
+    URL keep the name K2. A daily CronJob writes an encrypted backup to the NAS.
 
 **Dependencies**: Harbor (`cr.priv.mlops-club.org`, project `k2`), `traefik-private`, the
-    `local-path` provisioner on cluster-node-2, Secret `harbor-creds` in namespace `k2`
+    `local-path` provisioner on cluster-node-2, csi-driver-nfs and the NAS, Secret `harbor-creds` in
+    namespace `k2`
 
-**Exports**: `k2` namespace, `cr.priv.mlops-club.org/k2/k2-agents:<k2>-cc<claude>-uv<uv>`, StorageClass
-    `local-path-retain`
+**Exports**: `k2` namespace, `cr.priv.mlops-club.org/k2/k2-agents:<k2>-cc<claude>-uv<uv>`,
+    `cr.priv.mlops-club.org/k2/k2-backup:<revision>-age<age>`, StorageClasses `local-path-retain` and
+    `nas-nfs-retain`
 
 **Related**: `Dockerfile`, `build.sh`, `deploy.sh`, `k5-call.sh`, `manifest.yaml`, `storage-classes.yaml`,
-    `.ai/ai-rules.md` (Container Image Rules)
+    `backup.yaml`, `backup-reader.yaml`, `backup/`, `.ai/ai-rules.md` (Container Image Rules)
 
 ---
 
@@ -36,9 +38,12 @@ Runtime: user `10000:0`, home and volume `/var/lib/k2`, port 7420, `tini` as PID
 `/usr/bin/k2-daemon`. `DISABLE_AUTOUPDATER=1` keeps Claude Code at the version in the tag. The
 labels `dev.k2.version`, `dev.k2.claude-code.version` and `dev.k2.uv.version` record the versions.
 
+The k2-backup image (`backup/Dockerfile`) is the Python slim image pinned by digest, plus the
+[age](https://github.com/FiloSottile/age) binary (sha256 in `build.sh`) and `backup/k2_backup.py`.
+
 ## Build and push
 
-Versions and checksums live at the top of `build.sh`. The tag is
+`build.sh` builds and pushes both images. Versions and checksums live at its top. The k2-agents tag is
 `${K2_VERSION#v}-cc${CLAUDE_CODE_VERSION}-uv${UV_VERSION}`, for example `0.47.6-cc2.1.308-uv0.13.6`.
 
 ```bash
@@ -56,16 +61,17 @@ npm view @anthropic-ai/claude-code-linux-arm64@<version> dist.integrity
 docker buildx imagetools inspect ghcr.io/astral-sh/uv:<version>   # index Digest
 ```
 
-A missing or wrong checksum fails the build. Set the new tag in `manifest.yaml`.
+A missing or wrong checksum fails the build. Set the new tag in `manifest.yaml`. After a change in
+`backup/`, raise `BACKUP_REVISION` and set the new tag in `backup.yaml` and `backup-reader.yaml`.
 
 The daemon migrates its database on start, so an older version may not start on a volume that a
-newer one has used.
+newer one has used. Take a backup before an upgrade.
 
 ## Before the first deploy
 
 A cluster admin does these once.
 
-1. **StorageClass.** It is a cluster-wide object; every namespace can use it.
+1. **StorageClasses.** They are cluster-wide objects; every namespace can use them.
 
    ```bash
    kubectl apply -f apps/k2/storage-classes.yaml
@@ -94,7 +100,8 @@ A cluster admin does these once.
 ```
 
 It stops with a message if `local-path-retain` or `harbor-creds` is missing, applies `manifest.yaml`
-and waits for the rollout. It is safe to run again, deletes nothing and prints no secret.
+and waits for the rollout. It is safe to run again, deletes nothing and prints no secret. `backup.yaml`
+is applied separately (see Backup).
 
 `k5-call.sh` calls the daemon's owner API inside the container without putting a token on a command line.
 The image has no python3, which the `k5` CLI needs, so owner settings go through it:
@@ -118,11 +125,12 @@ A new, empty volume needs all of these set up again by hand:
 | Workspace `golden-rules`, its session cap and guest policy | the volume, `.k2/` and `work/golden-rules/` |
 | Golden Dataset Studio's API key | the volume (K2's side) and a Secret in namespace `golden-rules-studio` |
 | Azure tokens for the Studio's runs | the volume, `work/golden-datasets.env` |
+| The private age key that opens the backups | the owner's machine and a second copy; never the cluster, git or the NAS |
 
 ## Data on one node
 
-The live data is on **cluster-node-2's disk only**. If that disk or node is lost or reinstalled, all of
-it is lost: there is no backup.
+The live data is on **cluster-node-2's disk only**. If that disk or node is lost or reinstalled, the
+data since the last backup is lost; before the first successful backup, that is all of it.
 
 With `local-path-retain`, deleting the claim `data-k2-0`, the StatefulSet or the namespace does not
 delete the data: the volume becomes `Released` and its folder stays under
@@ -146,3 +154,76 @@ kubectl -n k2 get pvc data-k2-0                         # VOLUME must be the sam
 
 If a new `data-k2-0` claim already exists, it holds a different volume. Deleting that claim keeps its
 volume too (check that its reclaim policy is `Retain` first).
+
+## Backup
+
+`backup.yaml` runs the CronJob `k2-backup` every day at 09:30 UTC on cluster-node-2 and keeps the
+newest **14** archives on the NAS, in `k2-k2-backup/archives/` on the share `/volume1/k8s-homelab`.
+
+- **Consistent:** each SQLite database is copied through SQLite's backup API while the daemon runs, and
+  `PRAGMA integrity_check` runs on every copy. Other files are read as they are at that moment.
+- **Fails visibly:** any error makes the job `Failed`. An archive gets its final name only when it is
+  complete, and old archives are removed only after that. The daemon must be running: SQLite can't
+  always open its databases read-only otherwise.
+- **Isolated:** the job reads the K2 volume read-only, has no network access and no Kubernetes token.
+  The K2 pod doesn't mount the backup claim.
+
+| Backed up | Left out |
+|-----------|----------|
+| Everything else on the volume: `.k2/` (databases, vault and its key, owner token, chats, logs), `.claude/` (sign-in, transcripts), `work/` (workspaces, run folders, `golden-datasets.env`) | Content that can be downloaded again: `.cache/`, `.npm/`, `.local/share/uv/` (uv's tools and Pythons), every `.venv/` and `node_modules/`; also sockets and pipes |
+
+**Who can read it.** The archives hold sign-ins, tokens and keys. Anyone who can mount the NFS share,
+or administers the NAS, can copy or delete the files, but only the private age key opens them. File
+modes (`0600`) are no protection against someone who mounts the share as root. Limiting the NFS export
+to the cluster's nodes, and NAS snapshots of the folder, protect against deletion.
+
+### Set up
+
+The owner makes the key pair on their own machine:
+
+```bash
+(umask 077; age-keygen -o ~/k2-backup-age-key.txt)      # prints the public key, age1...
+```
+
+Keep a second copy of that file, for example in a password manager. **If the private key is lost, no
+backup can be read.** It never goes in the cluster, git or the NAS. Put the public key in `backup.yaml`
+(`AGE_RECIPIENT`; it is not a secret), commit it, then:
+
+```bash
+kubectl apply -f apps/k2/backup.yaml
+kubectl -n k2 create job --from=cronjob/k2-backup k2-backup-manual-1
+kubectl -n k2 wait --for=condition=complete job/k2-backup-manual-1 --timeout=30m
+kubectl -n k2 logs job/k2-backup-manual-1               # ends with "OK: ... archives kept"
+```
+
+### Did the last backup work?
+
+```bash
+kubectl -n k2 get cronjob k2-backup -o jsonpath='{.status.lastScheduleTime}{"  last success: "}{.status.lastSuccessfulTime}{"\n"}'
+kubectl -n k2 get jobs -l app.kubernetes.io/name=k2-backup
+```
+
+The last success should be less than a day old. Jobs started by hand don't update that field; look at
+the job itself. Nothing sends an alert when a backup fails.
+
+### Restore test
+
+Runs on the owner's machine and never touches the live volume. Do it once before relying on K2, and
+again after changing the backup.
+
+```bash
+umask 077
+kubectl apply -f apps/k2/backup-reader.yaml
+kubectl -n k2 wait --for=condition=Ready pod/k2-backup-reader --timeout=5m
+kubectl -n k2 exec k2-backup-reader -- ls -l /backup/archives
+A=<newest archive name>
+kubectl -n k2 exec k2-backup-reader -- cat "/backup/archives/$A" > "$A"
+kubectl -n k2 exec k2-backup-reader -- cat "/backup/archives/$A.sha256" | shasum -a 256 -c -
+age -d -i ~/k2-backup-age-key.txt "$A" | python3 apps/k2/backup/k2_backup.py check
+kubectl -n k2 delete pod k2-backup-reader
+rm "$A"
+```
+
+`check` extracts to a private temporary folder, runs `integrity_check` on every database, lists the main
+files by name and size, and deletes the folder. The last line but one must start with `OK:`. The test
+shows the archive is readable and the databases are sound, not that K2 starts from it.
