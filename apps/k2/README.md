@@ -155,6 +155,24 @@ kubectl -n k2 get pvc data-k2-0                         # VOLUME must be the sam
 If a new `data-k2-0` claim already exists, it holds a different volume. Deleting that claim keeps its
 volume too (check that its reclaim policy is `Retain` first).
 
+## Network block
+
+`network-block.yaml` limits what the K2 pod can reach to DNS and HTTPS on the internet. Claude sessions in
+K2 run without a sandbox; the block keeps them away from other pods, Services, the Kubernetes API, the
+home network and Tailscale addresses. It also stops git over SSH and plain HTTP. It doesn't stop data
+from being sent to an internet address over HTTPS.
+
+`deploy.sh` doesn't apply it, because the test needs a run without the block first. Do this before adding
+a sign-in, token or key:
+
+```bash
+./apps/k2/network-test.sh before
+kubectl apply -f apps/k2/network-block.yaml
+./apps/k2/network-test.sh after
+```
+
+To take it away: `kubectl -n k2 delete networkpolicy k2-egress`.
+
 ## Backup
 
 `backup.yaml` runs the CronJob `k2-backup` every day at 09:30 UTC on cluster-node-2 and keeps the

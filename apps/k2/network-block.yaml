@@ -1,0 +1,52 @@
+# network-block.yaml
+# Purpose: Limit what the K2 pod can reach to DNS and HTTPS on the internet
+# Scope: One egress NetworkPolicy for the K2 pod in namespace k2; optional, applied separately
+# Overview: Claude sessions in K2 run without a sandbox, so this keeps them away from pods, Services, the
+#     Kubernetes API, the home network and Tailscale addresses. Allowed: DNS to the cluster's resolver,
+#     and TCP 443 to public addresses (Claude, Azure, GitHub, PyPI). It also stops git over SSH and plain
+#     HTTP. It does not stop data from being sent to an internet address over HTTPS. Calls into K2 are
+#     governed by k2-ingress in manifest.yaml and are unaffected. deploy.sh does not apply this file,
+#     because network-test.sh needs a run without it first.
+# Dependencies: manifest.yaml applied; the k3s network policy controller; CoreDNS labeled k8s-app=kube-dns
+# Usage: ./apps/k2/network-test.sh before
+#     kubectl apply -f apps/k2/network-block.yaml
+#     ./apps/k2/network-test.sh after
+# Related: network-test.sh, manifest.yaml, README.md (Network block)
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  labels:
+    app.kubernetes.io/part-of: k2
+  name: k2-egress
+  namespace: k2
+spec:
+  egress:
+  - ports:
+    - port: 53
+      protocol: UDP
+    - port: 53
+      protocol: TCP
+    to:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: kube-system
+      podSelector:
+        matchLabels:
+          k8s-app: kube-dns
+  - ports:
+    - port: 443
+      protocol: TCP
+    to:
+    - ipBlock:
+        cidr: 0.0.0.0/0
+        except:
+        - 10.0.0.0/8        # pods and Services
+        - 172.16.0.0/12
+        - 192.168.0.0/16    # home network
+        - 100.64.0.0/10     # Tailscale
+        - 169.254.0.0/16
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: k2
+  policyTypes:
+  - Egress
