@@ -1,0 +1,21 @@
+# storage-classes.yaml
+# Purpose: StorageClass that keeps K2's data when a claim is deleted
+# Scope: Cluster-wide object (StorageClass has no namespace), applied by hand by a cluster admin
+# Overview: local-path-retain is the k3s local-path class with reclaimPolicy Retain: deleting the claim
+#     leaves the volume Released and its folder on the node's disk.
+#     It isn't the default class. The parameters of a StorageClass can't be changed after creation.
+# Dependencies: k3s local-path-provisioner (rancher.io/local-path)
+# Exports: StorageClass local-path-retain
+# Usage: kubectl apply -f apps/k2/storage-classes.yaml
+# Related: manifest.yaml, README.md
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  annotations:
+    defaultVolumeType: local
+  labels:
+    app.kubernetes.io/part-of: k2
+  name: local-path-retain
+provisioner: rancher.io/local-path
+reclaimPolicy: Retain
+volumeBindingMode: WaitForFirstConsumer

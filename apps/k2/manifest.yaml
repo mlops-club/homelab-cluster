@@ -1,18 +1,19 @@
 # manifest.yaml
 # Purpose: Kubernetes objects for K2 (k2-daemon with the Claude Code CLI) in namespace k2
 # Scope: Namespace, ConfigMap, Service, StatefulSet, Ingress and NetworkPolicy for K2 at k2.priv.mlops-club.org
-# Overview: Exported from the live cluster objects, with status, uid, resourceVersion, managedFields,
-#     creationTimestamp and the kubectl last-applied annotation removed. One k2-daemon replica runs the
-#     k2-agents image built by build.sh, keeps its state on a 50Gi local-path volume at /var/lib/k2, and
-#     is node-pinned to cluster-node-2 because local-path data lives on that node's disk. The ConfigMap
-#     supplies the daemon environment (federation, tunnel lease and relays turned off). The Ingress
-#     serves the API on traefik-private; the NetworkPolicy admits traffic only from traefik-private,
-#     the k2 namespace, and namespaces labeled k2.mlops-club.org/client=true.
-# Dependencies: Secrets created out of band and never committed: harbor-creds (image pull secret,
-#     kubernetes.io/dockerconfigjson). The namespace also holds Opaque Secrets k2-owner,
-#     golden-rules-studio-api-key and golden-rules-studio-api-key-previous, which no object here mounts.
-# Usage: kubectl apply -f apps/k2/manifest.yaml
-# Related: Dockerfile, build.sh, README.md
+# Overview: One k2-daemon replica (K2 is published as K5) runs the k2-agents image built by build.sh,
+#     keeps its state on a 50Gi local-path-retain volume at /var/lib/k2, and is node-pinned to
+#     cluster-node-2 because local-path data lives on that node's disk. The start command creates
+#     ~/.k2 before the daemon starts, which makes the daemon keep ~/.k2 as its home instead of ~/.k5.
+#     fsGroupChangePolicy OnRootMismatch keeps the kubelet from making private files (mode 0600)
+#     group-readable each time the volume is mounted. The ConfigMap supplies the daemon environment
+#     (federation, tunnel lease and relays turned off). The Ingress serves the API on traefik-private
+#     with its default wildcard certificate; the NetworkPolicy admits traffic only from
+#     traefik-private, the k2 namespace, and namespaces labeled k2.mlops-club.org/client=true.
+# Dependencies: StorageClass local-path-retain (storage-classes.yaml); Secret harbor-creds (image pull
+#     secret, kubernetes.io/dockerconfigjson), created out of band and never committed.
+# Usage: ./apps/k2/deploy.sh
+# Related: storage-classes.yaml, deploy.sh, Dockerfile, build.sh, README.md
 apiVersion: v1
 kind: Namespace
 metadata:
@@ -108,7 +109,7 @@ spec:
         envFrom:
         - configMapRef:
             name: k2
-        image: cr.priv.mlops-club.org/k2/k2-agents:0.46.5-cc2.1.308-uv0.13.6
+        image: cr.priv.mlops-club.org/k2/k2-agents:0.47.6-cc2.1.308-uv0.13.6
         imagePullPolicy: IfNotPresent
         livenessProbe:
           failureThreshold: 6
@@ -165,6 +166,7 @@ spec:
       schedulerName: default-scheduler
       securityContext:
         fsGroup: 10000
+        fsGroupChangePolicy: OnRootMismatch
         runAsGroup: 0
         runAsNonRoot: true
         runAsUser: 10000
@@ -188,7 +190,7 @@ spec:
       resources:
         requests:
           storage: 50Gi
-      storageClassName: local-path
+      storageClassName: local-path-retain
       volumeMode: Filesystem
 ---
 apiVersion: networking.k8s.io/v1
@@ -218,7 +220,6 @@ spec:
   tls:
   - hosts:
     - k2.priv.mlops-club.org
-    secretName: priv-wildcard-tls
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy

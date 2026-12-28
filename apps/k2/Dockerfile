@@ -3,7 +3,7 @@
 # Purpose: Build the k2-agents image (K2 daemon + Claude Code CLI + uv) for linux/amd64 and linux/arm64
 # Scope: The image run by the k2 StatefulSet in namespace k2 (manifest.yaml)
 # Overview: A fetch stage downloads the prebuilt binary of each tool for TARGETARCH and verifies it
-#     against a pinned checksum: the k2-daemon GitHub release asset (sha256) and the Claude Code native
+#     against a pinned checksum: the k2-daemon release asset of AlakazamLabs/K5 (sha256) and the Claude Code native
 #     binary from its per-platform npm package (npm sha512 integrity). uv and uvx are the static musl
 #     binaries from Astral's ghcr.io/astral-sh/uv image, pinned by index digest. The runtime stage is ubuntu:24.04 with ca-certificates, curl, git, libssl3 and tini,
 #     a k2 user (uid 10000, gid 0) whose home /var/lib/k2 is the data volume, and the binaries in
@@ -47,7 +47,7 @@ RUN set -eux; \
     esac; \
     : "${k2_sha:?missing k2-daemon checksum for $TARGETARCH}" "${cc_sha:?missing claude checksum for $TARGETARCH}"; \
     # k2-daemon: GitHub release asset
-    curl -fsSL -o k2-daemon "https://github.com/Alakazam-211/K2/releases/download/${K2_VERSION}/k2-daemon-linux-${k2_arch}"; \
+    curl -fsSL -o k2-daemon "https://github.com/AlakazamLabs/K5/releases/download/${K2_VERSION}/k2-daemon-linux-${k2_arch}"; \
     echo "${k2_sha}  k2-daemon" | sha256sum -c -; \
     install -D -m 0755 k2-daemon /out/k2/usr/bin/k2-daemon; \
     # claude: native binary inside the per-platform npm package, checked against npm's sha512 integrity

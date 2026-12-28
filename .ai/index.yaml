@@ -81,6 +81,7 @@ scripts:
     come_follow_me: apps/come-follow-me-app/deploy.sh (deploy CFM app)
     seminary_feedback: apps/seminary-feedback/deploy.sh (deploy Seminary app)
     personal_finance: apps/personal-finance/deploy.sh (deploy personal-finance FIRE planner)
+    k2: apps/k2/deploy.sh (deploy K2, the K5 daemon)
     k2_agents_image: apps/k2/build.sh (build and push the multi-arch k2-agents image to Harbor)
   quality:
     prek_pr: prek pr (run all quality checks before PR)
