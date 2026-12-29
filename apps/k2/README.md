@@ -145,6 +145,19 @@ The image doesn't have the `k5` CLI, so owner settings go through it:
 The StatefulSet is pinned to cluster-node-2 because its `local-path` volume lives on that node's
 disk. The images are amd64 only, which that node is.
 
+### Sessions without a permission dialog
+
+K2 is hands-off: sessions start with nobody there to click. Claude Code shows a one-time dialog before it
+runs with `--dangerously-skip-permissions`; the ConfigMap `k2-claude-managed-settings`, mounted as
+`/etc/claude-code/managed-settings.json`, answers it for every session, also on an empty volume. It
+doesn't turn that mode on: K2 chooses it per session. What such a session can reach is limited by the
+[network block](#network-block), not by questions.
+
+K2 keeps its own consent per workspace. It isn't in git (see the next section).
+
+After a change to that ConfigMap, restart the pod: `kubectl -n k2 delete pod k2-0`. This ends the sessions
+that are running.
+
 ## What is not in git
 
 A new, empty volume needs all of these set up again by hand:
@@ -154,7 +167,7 @@ A new, empty volume needs all of these set up again by hand:
 | Harbor pull login | Secret `harbor-creds`, namespace `k2` |
 | K2 owner login, and the daemon's owner token | the volume, `.k2/` |
 | Claude Code sign-in | the volume, `.claude/` |
-| Workspace `golden-rules`, its session cap and guest policy | the volume, `.k2/` and `work/golden-rules/` |
+| Workspace `golden-rules`, its session cap, guest policy and K2's own bypass consent | the volume, `.k2/` and `work/golden-rules/` |
 | Golden Dataset Studio's API key | the volume (K2's side) and a Secret in namespace `golden-rules-studio` |
 | Azure tokens for the Studio's runs | the volume, `work/golden-datasets.env` |
 | The private age key that opens the backups | the owner's machine and a second copy; never the cluster, git or the NAS |
