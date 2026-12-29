@@ -78,7 +78,7 @@ in Lima's `networks.yaml` (in Lima's `_config` directory) to the adapter's `enX`
 NODE_NAME=$NODE_NAME MAC_ADDRESS=$MAC_ADDRESS macbook-node/install.sh
 ```
 
-`install.sh` sizes the VM from the host (all cores; RAM minus 8 GiB; override with `CPUS=` and
+`install.sh` sizes the VM from the host (all cores; 4 GiB of memory; override with `CPUS=` and
 `MEMORY_GIB=`), boots it, and installs k3s, Tailscale and the `main` user. It then runs
 `tailscale up` inside the VM, which prints a login URL and waits:
 
@@ -120,6 +120,7 @@ Optional crash test: `kill -9 $(cat "$(limactl list $NODE_NAME --format '{{.Dir}
 | Stop the node before travelling (unplugged Macs then sleep normally) | `sudo INSTANCE=$NODE_NAME macbook-node/host-setup.sh pause` |
 | Start it again | `sudo INSTANCE=$NODE_NAME macbook-node/host-setup.sh apply` |
 | Resize CPU, memory or disk | `pause`, then `limactl edit $NODE_NAME --cpus N --memory G --disk G` (disk can only grow), then `apply` |
+| Lend the rest of the Mac to K5 jobs | `sudo macbook-node/k5-compute.sh apply` ([ADR 0007](../docs/adr/0007-macbook-k5-compute/decision.md)) |
 | Rebuild from scratch | `revert` and `uninstall.sh`, delete the device in the Tailscale console, then Steps 4–6 |
 
 ## Removal

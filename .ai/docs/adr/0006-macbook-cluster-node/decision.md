@@ -33,16 +33,17 @@
   mounts NFS volumes must be on the tailnet. The NAS export requires a privileged source port (no
   `insecure` option).
 - The MacBook Pro is a dedicated node: it stays plugged in, on Wi-Fi, with the lid closed. Nobody uses
-  it interactively, so the VM can take most of its CPU and memory.
+  it interactively. What the VM doesn't get can go to other jobs on the Mac (ADR 0007).
 - Requirements: protect the battery while always plugged in; keep running with the lid closed; rejoin
   automatically after any crash, including a host crash; keep the filesystem safe and fast.
 
 ## Decision
 
 1. **Lima VM on Virtualization.framework (`vmType: vz`)**: Ubuntu 24.04 arm64. Sizing: vCPUs equal to the
-   host's core count (vCPUs are host threads and cost nothing while idle), memory equal to host RAM minus
-   8 GiB for macOS (see [Limitations](#limitations)), and a 256 GiB sparse disk on the internal SSD.
-   `cluster-node-5` runs on a 12-core, 32 GB host, so it has 12 vCPUs and 24 GiB. No host directories are mounted; all k3s and containerd state lives
+   host's core count (vCPUs are host threads and cost nothing while idle), 4 GiB of memory,
+   which macOS never gets back (see [Limitations](#limitations)), and a 256 GiB sparse disk on the internal SSD.
+   `cluster-node-5` runs on a 12-core, 32 GB host, so it has 12 vCPUs and 4 GiB. That
+   holds the system pods; it can hardly take over work from other nodes. No host directories are mounted; all k3s and containerd state lives
    on the guest's own ext4 disk (virtio block, `discard` so freed blocks return to macOS).
 2. **Bridged networking** through socket_vmnet (`lima: bridged`) onto the Mac's uplink, the Wi-Fi
    interface (`en0` on MacBook Pros) or a USB-C Ethernet adapter, with a fixed guest MAC per node
