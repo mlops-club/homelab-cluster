@@ -3,8 +3,8 @@
 # Scope: User-level steps only (Lima VM lifecycle, Tailscale join, join token copy, readiness wait); root steps live
 #     in host-setup.sh
 # Overview: Idempotent. Creates and starts the VM from lima-k3s-agent.yaml if it does not exist, sized from the host
-#     (all cores; RAM minus 8 GiB) with the node name and guest MAC applied. Joins the tailnet as NODE_NAME
-#     (tag:homelab, Tailscale SSH) through an interactive login URL, streams the cluster join token from a server
+#     (all cores; 4 GiB of memory unless MEMORY_GIB is set) with the node name and guest MAC applied. Joins the
+#     tailnet as NODE_NAME (tag:homelab, Tailscale SSH) through an interactive login URL, streams the cluster join token from a server
 #     node straight into the guest over SSH (never written to the Mac's disk), enables the k3s-agent systemd unit,
 #     and waits for the Node to report Ready. Run `sudo ./host-setup.sh apply` first so the bridged network
 #     (socket_vmnet + Lima sudoers) exists, and again afterwards to register the boot LaunchDaemon.
@@ -21,7 +21,7 @@ NODE_NAME="${NODE_NAME:-cluster-node-5}"
 INSTANCE="${INSTANCE:-${NODE_NAME}}"
 MAC_ADDRESS="${MAC_ADDRESS:-52:55:55:50:00:05}"
 CPUS="${CPUS:-$(sysctl -n hw.ncpu)}"
-MEMORY_GIB="${MEMORY_GIB:-$(($(sysctl -n hw.memsize) / 1073741824 - 8))}"
+MEMORY_GIB="${MEMORY_GIB:-4}"
 TOKEN_HOST="${TOKEN_HOST:-main@cluster-node-1}"
 
 if ! limactl list -q | grep -qx "${INSTANCE}"; then

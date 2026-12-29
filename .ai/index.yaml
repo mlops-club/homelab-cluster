@@ -24,6 +24,7 @@ documentation:
     - adr/README.md (index of architecture decision records)
     - adr/0002-traefik-default-certificate/decision.md (default TLSStore per Traefik, label-scoped CRD provider, Reflector removed)
     - adr/0006-macbook-cluster-node/decision.md (MacBook Pro as k3s agent cluster-node-5: Lima VM, Tailscale, always-on host settings)
+    - adr/0007-macbook-k5-compute/decision.md (K5 compute node on macOS beside the cluster-node-5 VM: limits, memory split, firewall rule that keeps jobs off the home network)
 
 howto:
   location: .ai/howto/
@@ -76,6 +77,7 @@ scripts:
   macbook_node:
     install: macbook-node/install.sh (create the cluster-node-5 Lima VM and join it to k3s and the tailnet)
     host_setup: sudo macbook-node/host-setup.sh apply|revert|pause|status (macOS power, socket_vmnet, boot LaunchDaemon)
+    k5_compute: sudo macbook-node/k5-compute.sh apply|enroll|revert|status (K5 compute node on macOS, outside the cluster)
     uninstall: macbook-node/uninstall.sh (drain/delete cluster-node-5 and its VM)
   apps:
     come_follow_me: apps/come-follow-me-app/deploy.sh (deploy CFM app)

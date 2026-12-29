@@ -13,10 +13,11 @@ base: template:_images/ubuntu-24.04
 
 vmType: vz
 # Sizing: cpus = the host's core count (vCPUs are host threads, idle ones cost nothing);
-# memory = host RAM minus 8 GiB (VZ never returns freed guest memory to macOS, so this is a ceiling
-# the host gives up permanently). Values below are for a 12-core, 32 GB MacBook Pro.
+# memory = 4 GiB, enough for the system pods and little else; the rest of the host's RAM is for macOS and
+# K5 compute (ADR 0007). VZ never returns freed guest memory to macOS, so this is a ceiling the host gives
+# up permanently. Values below are for a 12-core, 32 GB MacBook Pro.
 cpus: 12
-memory: 24GiB
+memory: 4GiB
 disk: 256GiB
 
 param:
