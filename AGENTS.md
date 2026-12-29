@@ -96,6 +96,7 @@ Apps are deployed via per-app scripts, separate from helmfile:
 | `./apps/come-follow-me-app/deploy.sh` | Deploy the Come Follow Me app |
 | `./apps/seminary-feedback/deploy.sh` | Deploy the Seminary Feedback app |
 | `./apps/personal-finance/deploy.sh` | Deploy the personal-finance FIRE planner |
+| `./apps/k2/deploy.sh` | Deploy K2 (needs `storage-classes.yaml` and `harbor-creds` first) |
 
 ### Kubernetes Debugging
 

@@ -1,0 +1,69 @@
+# backup-reader.yaml
+# Purpose: Temporary pod for copying a K2 backup archive to an admin's own machine
+# Scope: One pod in namespace k2; it isn't part of a normal deploy
+# Overview: Mounts the backup claim read-only and sleeps for up to an hour, so an encrypted archive can
+#     be streamed out with kubectl exec. It doesn't mount the K2 volume, can't decrypt anything, and
+#     has no Kubernetes token. Its label puts it under the k2-backup-no-egress policy.
+# Dependencies: backup.yaml applied (claim k2-backup), Secret harbor-creds
+# Usage: kubectl apply -f apps/k2/backup-reader.yaml   (README.md, Restore test); delete the pod after
+# Related: backup.yaml, backup/k2_backup.py, README.md
+apiVersion: v1
+kind: Pod
+metadata:
+  labels:
+    app.kubernetes.io/name: k2-backup
+    app.kubernetes.io/part-of: k2
+  name: k2-backup-reader
+  namespace: k2
+spec:
+  activeDeadlineSeconds: 3600
+  affinity:
+    nodeAffinity:
+      requiredDuringSchedulingIgnoredDuringExecution:
+        nodeSelectorTerms:
+        - matchExpressions:
+          - key: kubernetes.io/hostname
+            operator: In
+            values:
+            - cluster-node-2
+  # The image is linux/amd64 only (README.md, Architecture).
+  nodeSelector:
+    kubernetes.io/arch: amd64
+  automountServiceAccountToken: false
+  containers:
+  - command:
+    - sleep
+    - '3600'
+    image: cr.priv.mlops-club.org/k2/k2-backup:1-age1.4.0
+    imagePullPolicy: IfNotPresent
+    name: reader
+    resources:
+      limits:
+        memory: 256Mi
+      requests:
+        cpu: 10m
+        memory: 32Mi
+    securityContext:
+      allowPrivilegeEscalation: false
+      capabilities:
+        drop:
+        - ALL
+      readOnlyRootFilesystem: true
+    volumeMounts:
+    - mountPath: /backup
+      name: backup
+      readOnly: true
+  imagePullSecrets:
+  - name: harbor-creds
+  restartPolicy: Never
+  securityContext:
+    runAsGroup: 0
+    runAsNonRoot: true
+    runAsUser: 10000
+    seccompProfile:
+      type: RuntimeDefault
+  volumes:
+  - name: backup
+    persistentVolumeClaim:
+      claimName: k2-backup
+      readOnly: true
