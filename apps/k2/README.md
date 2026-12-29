@@ -74,7 +74,8 @@ never replaces a tag that has other content.
 
 ### Architecture
 
-The images are `linux/amd64` only, an exception to the Container Image Rules in `.ai/ai-rules.md`. Every
+The images are `linux/amd64` only, an exception to the Container Image Rules in `.ai/ai-rules.md`
+(eric's decision, 2026-12-28). Every
 pod that runs them is pinned to cluster-node-2 (amd64), where the data is, and has
 `nodeSelector: {kubernetes.io/arch: amd64}`. To run them on cluster-node-5, build arm64 too first.
 
