@@ -7,9 +7,8 @@
 
 **Overview**: K2 runs as one `k2-daemon` replica (StatefulSet `k2`) with the Claude Code CLI and uv
     on its PATH, served at https://k2.priv.mlops-club.org through `traefik-private`. The image
-    `cr.priv.mlops-club.org/k2/k2-agents` is ubuntu:24.04 plus three prebuilt binaries, each chosen
-    by `TARGETARCH` and checksum-pinned, so one buildx build produces a `linux/amd64` + `linux/arm64`
-    index as the cluster's Container Image Rules require. K2 is published as K5 by
+    `cr.priv.mlops-club.org/k2/k2-agents` is `buildpack-deps:noble-scm` (Ubuntu 24.04) plus
+    checksum-pinned prebuilt binaries, `linux/amd64` only (see Architecture). K2 is published as K5 by
     [AlakazamLabs](https://github.com/AlakazamLabs/K5); the binary, the namespace, the Service and the
     URL keep the name K2. A daily CronJob writes an encrypted backup to the NAS.
 
@@ -21,7 +20,7 @@
     `cr.priv.mlops-club.org/k2/k2-backup:<revision>-age<age>`, StorageClasses `local-path-retain` and
     `nas-nfs-retain`
 
-**Related**: `Dockerfile`, `build.sh`, `deploy.sh`, `k5-call.sh`, `manifest.yaml`, `storage-classes.yaml`,
+**Related**: `Dockerfile`, `build.sh`, `assemble.py`, `push.sh`, `deploy.sh`, `k5-call.sh`, `manifest.yaml`, `storage-classes.yaml`,
     `backup.yaml`, `backup-reader.yaml`, `backup/`, `.ai/ai-rules.md` (Container Image Rules)
 
 ---
@@ -30,9 +29,15 @@
 
 | Path | Source | Verified by |
 |------|--------|-------------|
-| `/usr/bin/k2-daemon` | GitHub release asset `k2-daemon-linux-{x86_64,aarch64}` of [AlakazamLabs/K5](https://github.com/AlakazamLabs/K5) | sha256 in `build.sh` |
-| `/usr/local/bin/claude` | npm package `@anthropic-ai/claude-code-linux-{x64,arm64}` (native binary) | npm sha512 integrity in `build.sh` |
+| `/usr/bin/k2-daemon` | GitHub release asset `k2-daemon-linux-x86_64` of [AlakazamLabs/K5](https://github.com/AlakazamLabs/K5) | sha256 in `build.sh` |
+| `/usr/local/bin/claude` | npm package `@anthropic-ai/claude-code-linux-x64` (native binary) | npm sha512 integrity in `build.sh` |
 | `/usr/local/bin/uv`, `uvx` | `ghcr.io/astral-sh/uv:<version>` (static musl build) | image index digest in `build.sh` |
+| `/usr/bin/tini` | GitHub release asset `tini-static-amd64` of [krallin/tini](https://github.com/krallin/tini) | sha256 in `build.sh` |
+| everything else | `buildpack-deps:noble-scm`, Docker's official image | image index digest in `Dockerfile` |
+
+The base is larger than plain Ubuntu (about 89 MB compressed, 159 packages). Besides the ca-certificates, curl,
+git and libssl3 that K2 needs, it brings python3, perl, ssh, gpg, wget, Mercurial and Subversion, so the
+sessions in K2 can use those too. It saves installing packages, which would need a container to build in.
 
 Runtime: user `10000:0`, home and volume `/var/lib/k2`, port 7420, `tini` as PID 1 running
 `/usr/bin/k2-daemon`. `DISABLE_AUTOUPDATER=1` keeps Claude Code at the version in the tag. The
@@ -43,23 +48,49 @@ The k2-backup image (`backup/Dockerfile`) is the Python slim image pinned by dig
 
 ## Build and push
 
-`build.sh` builds and pushes both images. Versions and checksums live at its top. The k2-agents tag is
-`${K2_VERSION#v}-cc${CLAUDE_CODE_VERSION}-uv${UV_VERSION}`, for example `0.47.6-cc2.1.308-uv0.13.6`.
+Neither step needs Docker, Podman or root; they need `skopeo` and `python3`. Versions and checksums are at
+the top of `build.sh`. The k2-agents tag is `${K2_VERSION#v}-cc${CLAUDE_CODE_VERSION}-uv${UV_VERSION}`, for
+example `0.47.6-cc2.1.308-uv0.13.6`.
 
 ```bash
-docker login cr.priv.mlops-club.org
-BUILDX_BUILDER=multi ./apps/k2/build.sh   # any builder that targets linux/amd64 and linux/arm64
+./apps/k2/build.sh ~/k2-images     # a new folder, about 1.5 GB; prints both digests, pushes nothing
+./apps/k2/push.sh ~/k2-images      # asks for the Harbor login
 ```
 
-To bump a version, update it and its checksums in `build.sh`:
+`assemble.py` downloads and checks every file, then applies each Dockerfile to its base image as one new
+layer. The same pins give the same digests. A Dockerfile with a `RUN` step stops the build.
+
+**Harbor login for the push.** Use a robot account limited to project `k2`, with push and pull and an end
+date. `push.sh` asks for it, or takes `HARBOR_USER` and `HARBOR_PASSWORD` from the environment, for
+example from K5's vault:
+
+```bash
+k5 vault run --secret HARBOR_USER --secret HARBOR_PASSWORD -- ./apps/k2/push.sh ~/k2-images
+```
+
+The login is never an argument or printed; it sits in a private temporary file until the script ends. After
+each push the script reads the manifest back from Harbor and compares its sha256 with the local digest. It
+never replaces a tag that has other content.
+
+### Architecture
+
+The images are `linux/amd64` only, an exception to the Container Image Rules in `.ai/ai-rules.md`. Every
+pod that runs them is pinned to cluster-node-2 (amd64), where the data is, and has
+`nodeSelector: {kubernetes.io/arch: amd64}`. To run them on cluster-node-5, build arm64 too first.
+
+### Bump a version
+
+Update it and its checksum in `build.sh`:
 
 ```bash
 gh release view <k2-tag> -R AlakazamLabs/K5 --json assets \
-  --jq '.assets[] | select(.name | test("^k2-daemon-linux-(x86_64|aarch64)$")) | "\(.name) \(.digest)"'
+  --jq '.assets[] | select(.name == "k2-daemon-linux-x86_64") | .digest'
 npm view @anthropic-ai/claude-code-linux-x64@<version> dist.integrity
-npm view @anthropic-ai/claude-code-linux-arm64@<version> dist.integrity
-docker buildx imagetools inspect ghcr.io/astral-sh/uv:<version>   # index Digest
+skopeo inspect --raw docker://ghcr.io/astral-sh/uv:<version> | sha256sum   # index digest
 ```
+
+The base images are pinned by digest in the Dockerfiles. Ubuntu's security fixes arrive only when the
+`buildpack-deps:noble-scm` digest there is raised.
 
 A missing or wrong checksum fails the build. Set the new tag in `manifest.yaml`. After a change in
 `backup/`, raise `BACKUP_REVISION` and set the new tag in `backup.yaml` and `backup-reader.yaml`.
@@ -104,14 +135,14 @@ and waits for the rollout. It is safe to run again, deletes nothing and prints n
 is applied separately (see Backup).
 
 `k5-call.sh` calls the daemon's owner API inside the container without putting a token on a command line.
-The image has no python3, which the `k5` CLI needs, so owner settings go through it:
+The image doesn't have the `k5` CLI, so owner settings go through it:
 
 ```bash
 ./apps/k2/k5-call.sh GET '/cli/settings?project=/var/lib/k2/work/golden-rules'
 ```
 
 The StatefulSet is pinned to cluster-node-2 because its `local-path` volume lives on that node's
-disk; the pin is about data locality, not CPU architecture.
+disk. The images are amd64 only, which that node is.
 
 ## What is not in git
 

@@ -26,6 +26,9 @@ spec:
             operator: In
             values:
             - cluster-node-2
+  # The image is linux/amd64 only (README.md, Architecture).
+  nodeSelector:
+    kubernetes.io/arch: amd64
   automountServiceAccountToken: false
   containers:
   - command:
