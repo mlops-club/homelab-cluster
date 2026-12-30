@@ -79,6 +79,18 @@ kubectl -n food-tracker get pods
 curl -sS -o /dev/null -w '%{http_code}\n' https://food.priv.mlops-club.org/healthz   # 200
 ```
 
+## Food Catalog
+
+Loads about 440,000 public USDA foods from the app image, in about 2 minutes. Needed once, after the first deploy;
+running it again leaves the same foods. Use the deployed tag:
+
+```bash
+FOOD_TRACKER_APP_VERSION=<image tag> envsubst '${FOOD_TRACKER_APP_VERSION}' \
+  < apps/food-tracker/catalog-job.yaml | kubectl create -f -
+kubectl -n food-tracker wait --for=condition=complete job/catalog-load --timeout=30m
+kubectl -n food-tracker logs job/catalog-load        # "... foods in the database"
+```
+
 ## First Account
 
 Sign-up is closed. To create an account, open it, create the account, and close it again:
