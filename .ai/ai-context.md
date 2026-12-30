@@ -78,6 +78,7 @@ homelab-cluster/
 ├── apps/                       # Business applications
 │   ├── audiobookshelf/         # Self-hosted audiobook server (NFS-backed media)
 │   ├── come-follow-me-app/     # Rust backend app
+│   ├── golden-rules-studio/    # Placement rule only; the app is deployed from its own repository
 │   ├── k2/                     # K2 daemon + Claude Code (amd64-only images, StatefulSet, encrypted NAS backup)
 │   ├── personal-finance/       # FIRE planner (FastAPI, NAS-backed users/)
 │   └── seminary-feedback/      # Feedback collection app

@@ -1,0 +1,29 @@
+# Purpose: Keep the Golden Rules Studio off cluster-node-2
+# Scope: Deployment golden-rules-studio in namespace golden-rules-studio (pod placement only)
+# Overview: Strategic merge patch with a required node anti-affinity for cluster-node-2, which runs
+#     agents and builds outside Kubernetes. The studio's image is amd64 only and carries its own
+#     nodeSelector, so the remaining choices are the other amd64 nodes. Of those, cluster-node-3 is
+#     preferred: the studio's memory request is far below its use, so the scheduler does not see that
+#     it can fill cluster-node-1, which has less free memory.
+# Dependencies: The Deployment exists; it is deployed from the studio's own repository
+# Related: placement.sh, README.md, .ai/docs/NODE_REGISTRY.md
+spec:
+  template:
+    spec:
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - key: kubernetes.io/hostname
+                    operator: NotIn
+                    values:
+                      - cluster-node-2
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              preference:
+                matchExpressions:
+                  - key: kubernetes.io/hostname
+                    operator: In
+                    values:
+                      - cluster-node-3
