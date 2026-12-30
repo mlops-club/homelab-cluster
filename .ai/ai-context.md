@@ -78,10 +78,11 @@ homelab-cluster/
 ├── apps/                       # Business applications
 │   ├── audiobookshelf/         # Self-hosted audiobook server (NFS-backed media)
 │   ├── come-follow-me-app/     # Rust backend app
-│   ├── golden-rules-studio/    # Placement rule only; the app is deployed from its own repository
+│   ├── golden-rules-studio/    # Placement and memory only; the app is deployed from its own repository
 │   ├── k2/                     # K2 daemon + Claude Code (amd64-only images, StatefulSet, encrypted NAS backup)
 │   ├── personal-finance/       # FIRE planner (FastAPI, NAS-backed users/)
 │   └── seminary-feedback/      # Feedback collection app
+├── nodes/                      # Per-node settings (cluster-node-2: reserved for K5)
 ├── aws/                        # AWS CDK infrastructure (DR/cloud fallback)
 ├── image-registry/             # Harbor private container registry
 ├── radar/                      # Radar Kubernetes UI + read-only MCP (radar.priv.mlops-club.org)

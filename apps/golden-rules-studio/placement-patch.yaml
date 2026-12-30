@@ -1,15 +1,19 @@
-# Purpose: Keep the Golden Rules Studio off cluster-node-2
-# Scope: Deployment golden-rules-studio in namespace golden-rules-studio (pod placement only)
-# Overview: Strategic merge patch with a required node anti-affinity for cluster-node-2, which runs
-#     agents and builds outside Kubernetes. The studio's image is amd64 only and carries its own
-#     nodeSelector, so the remaining choices are the other amd64 nodes. Of those, cluster-node-3 is
-#     preferred: the studio's memory request is far below its use, so the scheduler does not see that
-#     it can fill cluster-node-1, which has less free memory.
+# Purpose: Run the Golden Rules Studio on cluster-node-3 or cluster-node-1 with its full memory reserved
+# Scope: Deployment golden-rules-studio in namespace golden-rules-studio (placement and memory request)
+# Overview: Strategic merge patch. cluster-node-2 is reserved for K5, so the studio never runs there, and
+#     cluster-node-3 is preferred because it has the most free memory. The memory request equals the
+#     studio's 6 GiB limit: the scheduler then keeps that much free of other requests, and the studio is
+#     among the last pods to be stopped when a node runs short.
 # Dependencies: The Deployment exists; it is deployed from the studio's own repository
-# Related: placement.sh, README.md, .ai/docs/NODE_REGISTRY.md
+# Related: placement.sh, README.md, .ai/docs/adr/0008-reserve-node-2-for-k5/decision.md
 spec:
   template:
     spec:
+      containers:
+        - name: golden-rules-studio
+          resources:
+            requests:
+              memory: 6Gi
       affinity:
         nodeAffinity:
           requiredDuringSchedulingIgnoredDuringExecution:

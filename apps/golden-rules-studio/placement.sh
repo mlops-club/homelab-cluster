@@ -1,10 +1,10 @@
 #!/bin/bash
 # placement.sh
-# Purpose: Set, show or remove the rule that keeps the Golden Rules Studio off cluster-node-2
+# Purpose: Set, show or remove the Golden Rules Studio's placement rule and memory reservation
 # Scope: Deployment golden-rules-studio in namespace golden-rules-studio
 # Overview: `apply` patches the Deployment with placement-patch.yaml and waits until the studio is
 #     ready. If the rule is already set, nothing changes and nothing restarts. `revert` removes the
-#     rule. Setting or removing the rule restarts the studio once (strategy Recreate).
+#     rule and sets the memory request back to 512Mi. Either change restarts the studio once (Recreate).
 # Dependencies: kubectl with patch rights on the Deployment
 # Usage: ./apps/golden-rules-studio/placement.sh apply|status|revert
 # Related: placement-patch.yaml, README.md
@@ -20,6 +20,8 @@ show_status() {
   rule="$(kubectl get deployment "${DEPLOYMENT}" --namespace "${NAMESPACE}" \
     --output jsonpath='{.spec.template.spec.affinity.nodeAffinity}')"
   echo "Placement rule: ${rule:-none}"
+  echo "Memory: $(kubectl get deployment "${DEPLOYMENT}" --namespace "${NAMESPACE}" \
+    --output jsonpath='{.spec.template.spec.containers[0].resources}')"
   kubectl get pods --namespace "${NAMESPACE}" --selector "app=${DEPLOYMENT}" --output wide
 }
 
@@ -39,7 +41,8 @@ case "${1:-}" in
     ;;
   revert)
     kubectl patch deployment "${DEPLOYMENT}" --namespace "${NAMESPACE}" \
-      --patch '{"spec":{"template":{"spec":{"affinity":null}}}}'
+      --patch '{"spec":{"template":{"spec":{"affinity":null,"containers":[{"name":"golden-rules-studio",
+        "resources":{"requests":{"memory":"512Mi"}}}]}}}}'
     wait_until_ready
     show_status
     ;;

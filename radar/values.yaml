@@ -55,6 +55,14 @@ persistence:
   accessMode: ReadWriteOnce
   size: 2Gi
 
+tolerations:
+  # cluster-node-2 is reserved for K5; Radar's volume is on that node
+  # (.ai/docs/adr/0008-reserve-node-2-for-k5/decision.md)
+  - key: dedicated
+    operator: Equal
+    value: k5
+    effect: NoSchedule
+
 # Requests sized for a 4-node homelab; the chart's 1Gi memory limit is kept.
 resources:
   requests:

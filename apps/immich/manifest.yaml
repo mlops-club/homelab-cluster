@@ -64,19 +64,6 @@ spec:
   resources:
     requests:
       storage: 20Gi
----
-# ML model cache — downloaded CLIP/face models persist across restarts
-apiVersion: v1
-kind: PersistentVolumeClaim
-metadata:
-  name: ml-cache
-  namespace: immich
-spec:
-  accessModes: [ReadWriteOnce]
-  storageClassName: local-path
-  resources:
-    requests:
-      storage: 10Gi
 
 # ==========================================================================
 # POSTGRESQL (with VectorChord for smart search vectors)
@@ -289,7 +276,8 @@ spec:
     spec:
       containers:
       - name: machine-learning
-        image: ghcr.io/immich-app/immich-machine-learning:release
+        # Pinned, so that a move to another node doesn't pull a version the server doesn't match.
+        image: ghcr.io/immich-app/immich-machine-learning@sha256:a2501141440f10516d329fdfba2c68082e19eb9ba6016c061ac80d23beadf7f3
         ports:
         - containerPort: 3003
           name: http
@@ -304,9 +292,10 @@ spec:
             memory: 1Gi
             cpu: 500m
       volumes:
+      # Downloaded models, fetched again after a restart. Not a local-path volume: that ties the pod to one node.
       - name: ml-cache
-        persistentVolumeClaim:
-          claimName: ml-cache
+        emptyDir:
+          sizeLimit: 10Gi
 ---
 apiVersion: v1
 kind: Service
