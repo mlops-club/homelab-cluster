@@ -1,0 +1,119 @@
+# backup.yaml
+# Purpose: Daily encrypted backup of the food-tracker database to the NAS
+# Scope: ConfigMap, PersistentVolumeClaim and CronJob in namespace food-tracker
+# Overview: Every day at 10:00 UTC a pod dumps the database, reads the whole dump back, encrypts it with age
+#     and writes it to the NAS. The newest 14 backups are kept. Any error fails the job, and nobody is told
+#     about a failed job (README.md, Backup). The job fails until AGE_RECIPIENT holds a real age public key;
+#     the private key stays with the owner, outside the cluster, git and the NAS.
+# Dependencies: manifest.yaml applied (its NetworkPolicies let this pod reach Postgres), StorageClass
+#     nas-nfs-retain (apps/k2/storage-classes.yaml), Secrets postgres and harbor-creds, image backup
+#     (backup/Dockerfile)
+# Interfaces: ConfigMap backup: AGE_RECIPIENT (public key, safe to commit), KEEP (backups kept)
+# Usage: kubectl apply -f apps/food-tracker/backup.yaml
+# Related: backup/backup.sh, manifest.yaml, README.md (Backup)
+apiVersion: v1
+data:
+  AGE_RECIPIENT: REPLACE_WITH_THE_OWNERS_AGE_PUBLIC_KEY
+  KEEP: '14'
+kind: ConfigMap
+metadata:
+  labels:
+    app.kubernetes.io/part-of: food-tracker
+  name: backup
+  namespace: food-tracker
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  labels:
+    app.kubernetes.io/part-of: food-tracker
+  name: backup
+  namespace: food-tracker
+spec:
+  accessModes: [ReadWriteMany]
+  resources:
+    requests:
+      storage: 20Gi
+  storageClassName: nas-nfs-retain
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  labels:
+    app.kubernetes.io/part-of: food-tracker
+  name: backup
+  namespace: food-tracker
+spec:
+  schedule: 0 10 * * *
+  timeZone: Etc/UTC
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 43200
+  successfulJobsHistoryLimit: 7
+  failedJobsHistoryLimit: 7
+  jobTemplate:
+    spec:
+      activeDeadlineSeconds: 3600
+      backoffLimit: 1
+      template:
+        metadata:
+          labels:
+            app: backup
+            app.kubernetes.io/part-of: food-tracker
+            food-tracker/postgres-client: 'true'
+        spec:
+          automountServiceAccountToken: false
+          # The image is linux/amd64 only.
+          nodeSelector:
+            kubernetes.io/arch: amd64
+          imagePullSecrets:
+          - name: harbor-creds
+          restartPolicy: Never
+          securityContext:
+            fsGroup: 999
+            fsGroupChangePolicy: OnRootMismatch
+            runAsGroup: 999
+            runAsNonRoot: true
+            runAsUser: 999
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+          - name: backup
+            image: cr.priv.mlops-club.org/food-tracker/backup:1-pg17.12-age1.4.0
+            env:
+            - name: PGHOST
+              value: postgres
+            - name: PGUSER
+              value: food
+            - name: PGDATABASE
+              value: food
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: postgres
+                  key: password
+            envFrom:
+            - configMapRef:
+                name: backup
+            resources:
+              requests:
+                cpu: 100m
+                memory: 64Mi
+              limits:
+                memory: 512Mi
+            securityContext:
+              allowPrivilegeEscalation: false
+              capabilities:
+                drop: [ALL]
+              readOnlyRootFilesystem: true
+            volumeMounts:
+            - mountPath: /backup
+              name: backup
+            - mountPath: /scratch
+              name: scratch
+          volumes:
+          - name: backup
+            persistentVolumeClaim:
+              claimName: backup
+          - name: scratch
+            emptyDir:
+              sizeLimit: 10Gi

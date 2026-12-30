@@ -1,0 +1,70 @@
+# access.yaml
+# Purpose: Let the k3s-admin agent deploy the food-tracker app, and nothing else
+# Scope: Namespace food-tracker, plus one Role and RoleBinding inside it, applied by hand by a cluster admin
+# Overview: The agent's cluster login (ServiceAccount k3s-admin in k3s-admin-agent) is read-only everywhere
+#     and can't read Secrets. This Role adds the rights deploy.sh and backup.yaml need, in this namespace
+#     only. Not included: reading, changing or deleting Secrets, running commands in pods, deleting volume
+#     claims, changing the namespace or its rights. Whoever can start pods in a namespace can use its
+#     Secrets and volumes from inside a pod, so this Role amounts to trust with the app's data.
+#     The Namespace object is the same as in manifest.yaml, so applying that file doesn't change it.
+# Usage: kubectl apply -f apps/food-tracker/access.yaml
+#     Undo, which keeps the app and its data running:
+#     kubectl -n food-tracker delete rolebinding,role k3s-admin-deploy
+# Related: manifest.yaml, backup.yaml, deploy.sh, README.md (Access)
+apiVersion: v1
+kind: Namespace
+metadata:
+  labels:
+    app.kubernetes.io/part-of: food-tracker
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/warn: restricted
+  name: food-tracker
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  labels:
+    app.kubernetes.io/part-of: food-tracker
+  name: k3s-admin-deploy
+  namespace: food-tracker
+rules:
+- apiGroups: [""]
+  resources: [configmaps, services]
+  verbs: [create, patch]
+- apiGroups: [apps]
+  resources: [deployments, statefulsets]
+  verbs: [create, patch]
+- apiGroups: [batch]
+  resources: [cronjobs]
+  verbs: [create, patch]
+- apiGroups: [networking.k8s.io]
+  resources: [ingresses, networkpolicies]
+  verbs: [create, patch]
+# The backup's claim and the two Secrets. RBAC can't limit "create" to a name.
+- apiGroups: [""]
+  resources: [persistentvolumeclaims, secrets]
+  verbs: [create]
+# A backup by hand before a database change, and removing that job afterwards.
+- apiGroups: [batch]
+  resources: [jobs]
+  verbs: [create, delete]
+# Restarting a pod: its controller starts a new one.
+- apiGroups: [""]
+  resources: [pods]
+  verbs: [delete]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  labels:
+    app.kubernetes.io/part-of: food-tracker
+  name: k3s-admin-deploy
+  namespace: food-tracker
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: k3s-admin-deploy
+subjects:
+- kind: ServiceAccount
+  name: k3s-admin
+  namespace: k3s-admin-agent

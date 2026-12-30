@@ -86,6 +86,7 @@ mixed-architecture (amd64 + arm64), so images must be multi-arch; see Container 
 - **Tailscale Operator**: See [network/private/tailscale/TAILSCALE_OPERATOR_SETUP.md](network/private/tailscale/TAILSCALE_OPERATOR_SETUP.md)
 - **External-DNS**: See [network/private/external-dns/EXTERNAL_DNS_TAILSCALE_SETUP.md](network/private/external-dns/EXTERNAL_DNS_TAILSCALE_SETUP.md)
 - **Cloudflare Tunnel**: See [network/public/cloudflare-tunnel-ingress-controller/CLOUDFLARE_TUNNEL_SETUP.md](network/public/cloudflare-tunnel-ingress-controller/CLOUDFLARE_TUNNEL_SETUP.md)
+- **food-tracker**: See [apps/food-tracker/README.md](apps/food-tracker/README.md) (`access.yaml` and `harbor-creds` before the first deploy; `deploy.sh` makes the database passwords)
 - **K2**: See [apps/k2/README.md](apps/k2/README.md) (StorageClasses, `harbor-creds` and the other secrets made by hand)
 
 ## Troubleshooting
