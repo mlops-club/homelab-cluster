@@ -68,9 +68,15 @@ layout by itself when it starts, and can't change it back. So, for a version tha
 1. [Make a backup by hand](#backup) and wait for it to succeed. If backups don't work, don't deploy the version
    over real data.
 2. Deploy the version.
-3. To go back, deploy the previous tag **and** [restore](#restore) that backup.
+3. To go back, undo the layout change with the version's undo script, then deploy the previous tag. Use the script
+   only if it keeps everything people entered. [Restoring](#restore) the backup loses every entry made since, so it
+   needs the owner's decision.
 
 For any other version, going back is deploying the previous tag.
+
+**Going back to a version made for the private address:** take the public address off first, by applying the
+Ingress and the NetworkPolicy of that version's `manifest.yaml`. Check that https://food.mlops-club.org answers
+404, and only then deploy the old tag. Versions for the private address aren't meant for public visitors.
 
 Check:
 

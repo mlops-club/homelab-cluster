@@ -337,6 +337,13 @@ spec:
         # Must match the address in the browser exactly, or sign-in fails.
         - name: PUBLIC_URL
           value: https://food.mlops-club.org
+        # Cloudflare sets this header and refuses requests that bring their own. Only safe while the
+        # NetworkPolicy lets in nothing but traefik-public.
+        - name: CLIENT_ADDRESS_HEADER
+          value: CF-Connecting-IP
+        # off: no /docs, /redoc or /openapi.json for visitors.
+        - name: API_DOCS
+          value: 'off'
         # open: anyone who can open the address can create an account (README.md, Accounts).
         - name: SIGN_UP
           value: open
