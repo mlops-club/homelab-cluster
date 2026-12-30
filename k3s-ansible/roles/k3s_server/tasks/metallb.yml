@@ -28,3 +28,14 @@
   loop_control:
     label: "{{ item.change }} => {{ item.to }}"
   when: ansible_hostname == hostvars[groups[group_name_master | default('master')][0]]['ansible_hostname']
+
+- name: Add extra tolerations to the speaker in manifest for metallb-{{ metal_lb_type }}
+  ansible.builtin.replace:
+    path: /var/lib/rancher/k3s/server/manifests/metallb-crds.yaml
+    # Only the speaker has tolerations in this manifest; the lookahead keeps a second run from adding them again
+    regexp: '^( +)tolerations:\n(?!\1- \{"key": "{{ item.key }}")'
+    replace: '\1tolerations:\n\1- {{ item | to_json }}\n'
+  loop: "{{ metal_lb_speaker_extra_tolerations | default([]) }}"
+  loop_control:
+    label: "{{ item.key }}"
+  when: ansible_hostname == hostvars[groups[group_name_master | default('master')][0]]['ansible_hostname']

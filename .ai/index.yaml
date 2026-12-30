@@ -82,6 +82,7 @@ scripts:
     uninstall: macbook-node/uninstall.sh (drain/delete cluster-node-5 and its VM)
   cluster_node_2:
     reserve: nodes/cluster-node-2/reserve.sh apply|status|revert (taint that reserves the node for K5)
+    metallb_speaker: nodes/cluster-node-2/metallb-speaker-patch.yaml (its toleration on a running cluster; a rebuild sets it in group_vars)
   apps:
     come_follow_me: apps/come-follow-me-app/deploy.sh (deploy CFM app)
     seminary_feedback: apps/seminary-feedback/deploy.sh (deploy Seminary app)

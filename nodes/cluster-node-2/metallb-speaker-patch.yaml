@@ -1,0 +1,22 @@
+# metallb-speaker-patch.yaml
+# Purpose: Let the MetalLB speaker run on cluster-node-2 beside the taint dedicated=k5:NoSchedule
+# Scope: The tolerations of DaemonSet speaker in namespace metallb-system
+# Overview: A patch replaces the whole list of tolerations, so the two from MetalLB's own manifest are repeated here.
+#     Ansible installs MetalLB only when a cluster is built, so a running cluster gets the toleration from this patch.
+# Usage: kubectl -n metallb-system patch daemonset speaker --patch-file nodes/cluster-node-2/metallb-speaker-patch.yaml
+# Related: k3s-ansible/inventory/cluster/group_vars/all.yml (metal_lb_speaker_extra_tolerations, for a rebuild),
+#     .ai/docs/adr/0008-reserve-node-2-for-k5/decision.md
+spec:
+  template:
+    spec:
+      tolerations:
+        - key: node-role.kubernetes.io/master
+          operator: Exists
+          effect: NoSchedule
+        - key: node-role.kubernetes.io/control-plane
+          operator: Exists
+          effect: NoSchedule
+        - key: dedicated
+          operator: Equal
+          value: k5
+          effect: NoSchedule

@@ -39,7 +39,8 @@ reservation of the Golden Rules Studio
    | `k2` (the K5 deployment) and its backup jobs | Toleration; their volume is on this node |
    | Radar | Toleration; its volume is on this node |
    | kube-vip, NFS driver | Their DaemonSets tolerate every taint |
-   | MetalLB speaker, GPU feature discovery | No toleration. The running pods stay; once removed, they aren't replaced there. Nodes 1 and 3 announce the service addresses, and this node has no GPU |
+   | MetalLB speaker | Toleration, so that this node can also announce service addresses |
+   | GPU feature discovery | No toleration, because the node has no GPU. Its running pod stays; once removed, it isn't replaced there |
 
 3. **What moves:** the Golden Rules Studio, Immich machine learning and Pebble. Immich's model cache becomes an
    `emptyDir`, because a `local-path` volume ties the pod to one node. The Immich server and machine learning are
@@ -50,7 +51,8 @@ reservation of the Golden Rules Studio
 5. **The studio requests its full 6 GiB limit** and prefers `cluster-node-3`, with `cluster-node-1` as the second choice.
 6. **The repository sets the taint in both cases:** `k3s_node_taint` in the Ansible inventory when a cluster is built from
    scratch, `reserve.sh` on a running cluster. Neither the control plane nor k3s is touched on a running cluster.
-   The inventory gives the servers no control-plane taint (`k3s_master_taint: false`), because they run most workloads.
+   The inventory also gives the MetalLB speaker its toleration (`metal_lb_speaker_extra_tolerations`); a running
+   cluster gets it from `metallb-speaker-patch.yaml`. The inventory gives the servers no control-plane taint (`k3s_master_taint: false`), because they run most workloads.
 
 ## Alternatives considered
 
@@ -70,6 +72,7 @@ reservation of the Golden Rules Studio
   on the other.
 - `cluster-node-5` (arm64) attracts more pods, so an amd64-only image needs its `nodeSelector`.
 - A pod that must run on `cluster-node-2` needs the toleration in its manifest, and in the list in `reserve.sh`, and a memory limit.
+  `reserve.sh` refuses the taint while a DaemonSet with a pod on the node lacks it.
 - The studio can't get much more than 6 GiB on nodes 1 or 3 beside their other services.
 - Pebble and the studio are deployed from outside this repository. After a rebuild of the cluster their settings from
   steps 1 and 5 apply only if those deployments carry them.
@@ -84,6 +87,7 @@ In this order, so that nothing that stays is left without its toleration:
 | 2. Tolerations | `source .env && helmfile -f helmfile.yaml.gotmpl -l name=radar apply` | Radar, under a minute |
 | | `kubectl apply -f otel-operator/collector.yaml` (memory limit only) | Metrics may have a short gap |
 | | `./apps/k2/deploy.sh` | `k2`, about a minute, which stops the studio's runs: not during an "Improve rules" run |
+| | `kubectl -n metallb-system patch daemonset speaker --patch-file nodes/cluster-node-2/metallb-speaker-patch.yaml` | The speaker restarts on one node after the other; an address it announces moves to another node within seconds |
 | 3. Check | `./nodes/cluster-node-2/reserve.sh status` prints no `MISSING` line | None |
 | 4. Taint | `./nodes/cluster-node-2/reserve.sh apply` | None |
 | 5. Move | `kubectl -n immich set image deployment/immich-server server=ghcr.io/immich-app/immich-server:v2.7.5@sha256:c15bff75068effb03f4355997d03dc7e0fc58720c2b54ad6f7f10d1bc57efaa5` | Immich, about a minute |
