@@ -9,7 +9,7 @@
 # Dependencies: bash, pg_dump, pg_restore, pg_isready, age, coreutils
 # Environment: PGHOST, PGUSER, PGDATABASE, PGPASSWORD, AGE_RECIPIENT (public key), KEEP (default 14),
 #     DEST (/backup), SCRATCH (/scratch)
-# Related: Dockerfile, ../backup.yaml, ../README.md (Backup)
+# Related: Dockerfile, restore-test.sh, ../backup.yaml, ../README.md (Backup)
 
 set -euo pipefail
 umask 077
@@ -36,6 +36,7 @@ for attempt in {1..30}; do
 done
 
 mkdir -p "${dest}"
+chmod 0755 "${dest}"
 find "${dest}" -maxdepth 1 -name '*.partial' -mmin +1440 -delete
 
 pg_dump --format=custom --file="${dump}"
@@ -51,6 +52,8 @@ age --recipient "${AGE_RECIPIENT}" --output "${partial}" "${dump}"
 sync "${partial}"
 digest="$(sha256sum <"${partial}" | cut -d' ' -f1)"
 echo "${digest}  ${name}" >"${dest}/${name}.sha256"
+# Encrypted, so readable for everyone: the key's owner copies it from the NAS with another account.
+chmod 0644 "${partial}" "${dest}/${name}.sha256"
 mv -- "${partial}" "${dest}/${name}"
 echo "wrote ${name}: $(stat -c %s "${dest}/${name}") bytes, ${tables} tables"
 

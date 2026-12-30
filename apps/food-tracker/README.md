@@ -164,7 +164,17 @@ owner's own machine, with a backup copied from the NAS:
 
 4. Start the app with the matching version: `./apps/food-tracker/deploy.sh <image tag>`.
 
-To test a backup, do step 1 and then `pg_restore --list food.dump`.
+### Test a Backup
+
+On the machine that has the private key, with `age` and Docker or Podman. Copy a backup and its `.sha256` file from
+the NAS into one folder, then:
+
+```bash
+./apps/food-tracker/backup/restore-test.sh <backup>.dump.age <private key file>
+```
+
+The script restores into a throwaway Postgres container without network, prints the rows per table, and removes the
+container. It never touches the cluster and writes no decrypted file.
 
 ## Remove
 
