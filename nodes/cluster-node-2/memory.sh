@@ -2,7 +2,7 @@
 # memory.sh
 # Purpose: Set or remove the cap on the memory Kubernetes pods may use on cluster-node-2
 # Scope: One k3s drop-in file on cluster-node-2, and a restart of the k3s service there
-# Overview: Installs k3s-memory.yaml and restarts k3s. Containers keep running during the restart
+# Overview: Takes an etcd snapshot, installs k3s-memory.yaml and restarts k3s. Containers keep running during the restart
 #     (KillMode=process); the node's Kubernetes API is away for about a minute, and nodes 1 and 3 keep the
 #     etcd majority. If k3s doesn't come back within three
 #     minutes, `apply` removes the file again. Refuses to run on another machine, or when nodes 1 or 3
@@ -43,6 +43,7 @@ k3s kubectl wait --for=condition=Ready node/cluster-node-1 node/cluster-node-3 -
   || stop "cluster-node-1 and cluster-node-3 must be Ready."
 
 if [[ "${action}" == apply ]]; then
+  k3s etcd-snapshot save --name before-memory-cap || stop "the etcd snapshot failed."
   install -D -m 0644 "${SCRIPT_DIR}/k3s-memory.yaml" "${DROP_IN}"
   restart_k3s && exit 0
   echo "k3s did not come back with the memory cap. Removing the cap again." >&2

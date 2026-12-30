@@ -19,7 +19,6 @@ TAINT_VALUE=k5
 MUST_TOLERATE=(
   "k2 statefulset/k2"
   "radar deployment/radar"
-  "opentelemetry deployment/gateway-collector"
 )
 
 # Lists pods that neither belong to a DaemonSet nor tolerate the taint

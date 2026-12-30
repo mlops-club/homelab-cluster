@@ -203,7 +203,8 @@ spec:
     spec:
       containers:
       - name: server
-        image: ghcr.io/immich-app/immich-server:release
+        # Pinned to the same release as immich-machine-learning: the two must match, and a move to another node pulls the image again.
+        image: ghcr.io/immich-app/immich-server:v2.7.5@sha256:c15bff75068effb03f4355997d03dc7e0fc58720c2b54ad6f7f10d1bc57efaa5
         ports:
         - containerPort: 2283
           name: http
@@ -276,8 +277,8 @@ spec:
     spec:
       containers:
       - name: machine-learning
-        # Pinned, so that a move to another node doesn't pull a version the server doesn't match.
-        image: ghcr.io/immich-app/immich-machine-learning@sha256:a2501141440f10516d329fdfba2c68082e19eb9ba6016c061ac80d23beadf7f3
+        # Pinned to the same release as immich-server: the two must match, and a move to another node pulls the image again.
+        image: ghcr.io/immich-app/immich-machine-learning:v2.7.5@sha256:a2501141440f10516d329fdfba2c68082e19eb9ba6016c061ac80d23beadf7f3
         ports:
         - containerPort: 3003
           name: http

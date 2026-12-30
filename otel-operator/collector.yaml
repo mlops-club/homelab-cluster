@@ -80,24 +80,7 @@ spec:
   mode: deployment
   replicas: 1
   serviceAccount: otel-collector
-  # Runs on cluster-node-2, which is reserved for K5 and observability, and falls back to another node
-  # when that one is down (.ai/docs/adr/0008-reserve-node-2-for-k5/decision.md).
-  tolerations:
-    - key: dedicated
-      operator: Equal
-      value: k5
-      effect: NoSchedule
-  affinity:
-    nodeAffinity:
-      preferredDuringSchedulingIgnoredDuringExecution:
-        - weight: 100
-          preference:
-            matchExpressions:
-              - key: kubernetes.io/hostname
-                operator: In
-                values:
-                  - cluster-node-2
-  # Uses about 1.8 GiB. The limit keeps it from taking the memory K5 needs.
+  # Uses about 1.8 GiB. The limit protects the other services on its node.
   resources:
     requests:
       memory: 2Gi

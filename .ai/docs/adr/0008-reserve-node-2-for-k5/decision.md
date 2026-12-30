@@ -38,12 +38,12 @@ reservation of the Golden Rules Studio
    |---|---|
    | `k2` (the K5 deployment) and its backup jobs | Toleration; their volume is on this node |
    | Radar | Toleration; its volume is on this node |
-   | OpenTelemetry gateway collector | Toleration, and it prefers this node. That frees about 1.8 GiB on `cluster-node-1`. Limit 3 GiB |
    | kube-vip, NFS driver | Their DaemonSets tolerate every taint |
    | MetalLB speaker, GPU feature discovery | No toleration. The running pods stay; once removed, they aren't replaced there. Nodes 1 and 3 announce the service addresses, and this node has no GPU |
 
 3. **What moves:** the Golden Rules Studio, Immich machine learning and Pebble. Immich's model cache becomes an
-   `emptyDir`, because a `local-path` volume ties the pod to one node.
+   `emptyDir`, because a `local-path` volume ties the pod to one node. The Immich server and machine learning are
+   pinned to one release, so that neither pulls a newer one alone.
 4. **At most 5.4 GiB for all pods together**, through the kubelet setting `system-reserved=memory=6Gi`. The scheduler
    plans with that number and the kernel enforces it.
 5. **The studio requests its full 6 GiB limit** and prefers `cluster-node-3`, with `cluster-node-1` as the second choice.
@@ -56,6 +56,7 @@ reservation of the Golden Rules Studio
 | `PreferNoSchedule` | Only a preference: pods still land there when the other nodes look full |
 | `node-role.kubernetes.io/control-plane:NoSchedule` | Fits nodes 1 and 3 just as well, and CoreDNS, metrics-server and the GPU operator tolerate it |
 | Only a rule on the studio | The next workload lands there again |
+| The OpenTelemetry gateway collector on this node | Observability is welcome here, but the collector uses about 1.8 GiB, over half of what the studio frees. It stays on the other nodes, with a 3 GiB limit |
 | Only the memory cap | Leaves CPU use and placement open |
 | The settings in Ansible | k3s applies `--node-taint` only when a node first registers, and the playbook restarts k3s on every node |
 
@@ -76,13 +77,14 @@ In this order, so that nothing that stays is left without its toleration:
 |---|---|---|
 | 1. Studio | `./apps/golden-rules-studio/placement.sh apply` | Studio, about a minute plus the image download |
 | 2. Tolerations | `source .env && helmfile -f helmfile.yaml.gotmpl -l name=radar apply` | Radar, under a minute |
-| | `kubectl apply -f otel-operator/collector.yaml` | None expected; metrics may have a short gap |
-| | `./apps/k2/deploy.sh` | `k2`, about a minute |
+| | `kubectl apply -f otel-operator/collector.yaml` (memory limit only) | Metrics may have a short gap |
+| | `./apps/k2/deploy.sh` | `k2`, about a minute, which stops the studio's runs: not during an "Improve rules" run |
 | 3. Check | `./nodes/cluster-node-2/reserve.sh status` prints no `MISSING` line | None |
 | 4. Taint | `./nodes/cluster-node-2/reserve.sh apply` | None |
-| 5. Move | `kubectl apply -f apps/immich/manifest.yaml -l app=immich-machine-learning` | Photo search and face detection, a few minutes |
+| 5. Move | `kubectl -n immich set image deployment/immich-server server=ghcr.io/immich-app/immich-server:v2.7.5@sha256:c15bff75068effb03f4355997d03dc7e0fc58720c2b54ad6f7f10d1bc57efaa5` | Immich, about a minute |
+| | `kubectl apply -f apps/immich/manifest.yaml -l app=immich-machine-learning` | Photo search and face detection, a few minutes |
 | | `kubectl -n pebble patch deployment pebble -p '{"spec":{"template":{"spec":{"nodeSelector":{"kubernetes.io/arch":"amd64"}}}}}'` | Pebble, under a minute |
-| 6. Memory cap | On `cluster-node-2`: `sudo ./nodes/cluster-node-2/memory.sh apply` | The node's Kubernetes API, about a minute; pods keep running |
+| 6. Memory cap | On `cluster-node-2`: `sudo ./nodes/cluster-node-2/memory.sh apply`; takes an etcd snapshot first | The node's Kubernetes API, about a minute; pods keep running |
 
 **Undo:** `reserve.sh revert`, `sudo memory.sh revert` and `placement.sh revert`. The tolerations do nothing without the
 taint. The claim `ml-cache` in namespace `immich` is unused after step 5; it holds only downloaded models.

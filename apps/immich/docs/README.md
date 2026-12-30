@@ -111,8 +111,8 @@ Immich runs as 4 microservices in the `immich` Kubernetes namespace:
 
 | Component | Image | Role |
 |-----------|-------|------|
-| **immich-server** | `ghcr.io/immich-app/immich-server:release` | NestJS API server, web UI, and async job runner (thumbnails, transcoding) |
-| **immich-machine-learning** | `ghcr.io/immich-app/immich-machine-learning:release` | Python/FastAPI service for face detection, CLIP embeddings, object recognition |
+| **immich-server** | `ghcr.io/immich-app/immich-server`, pinned to v2.7.5 | NestJS API server, web UI, and async job runner (thumbnails, transcoding) |
+| **immich-machine-learning** | `ghcr.io/immich-app/immich-machine-learning`, pinned to v2.7.5 | Python/FastAPI service for face detection, CLIP embeddings, object recognition |
 | **immich-postgres** | `ghcr.io/immich-app/postgres:14-vectorchord0.4.3-pgvectors0.2.0` | PostgreSQL with VectorChord extension for vector similarity search |
 | **immich-valkey** | `valkey/valkey:8-alpine` | Redis-compatible BullMQ job queue |
 
