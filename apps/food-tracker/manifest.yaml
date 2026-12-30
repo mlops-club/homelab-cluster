@@ -1,11 +1,11 @@
 # manifest.yaml
 # Purpose: Kubernetes objects for the food-tracker app at food.mlops-club.org (public)
 # Scope: Namespace, NetworkPolicies, Postgres (ConfigMap, Service, StatefulSet), app (PersistentVolumeClaim,
-#     Deployment, Service, Ingress)
+#     Deployment, Service, Ingress), weekly count of unused photo files (CronJob)
 # Overview: One web/API pod and one Postgres pod. Postgres keeps its data on a 20Gi local-path-retain volume
 #     on cluster-node-3, because NFS doesn't give Postgres safe file locking; both pods are pinned to that
 #     node. The NetworkPolicies block everything by default, then allow: traefik-public to the app, the app
-#     and the backup to Postgres, and DNS. The app has no internet access. One app replica with the Recreate
+#     and the jobs to Postgres, and DNS. The app has no internet access. One app replica with the Recreate
 #     strategy, so an old and a new version never use the database at the same time.
 # Dependencies: StorageClasses local-path-retain and nas-nfs-retain (both in
 #     apps/k2/storage-classes.yaml), the NAS (without it the app pod can't start); Secret postgres (made by
@@ -437,3 +437,78 @@ spec:
             name: food-tracker
             port:
               name: http
+---
+# Counts photo files that no entry uses, and changes nothing (README.md, Photos). Uses the app's image, so it is
+# updated together with the app.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  labels:
+    app.kubernetes.io/part-of: food-tracker
+  name: unused-photos
+  namespace: food-tracker
+spec:
+  # Mondays, two hours after the daily backup.
+  schedule: 0 12 * * 1
+  timeZone: Etc/UTC
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 43200
+  successfulJobsHistoryLimit: 4
+  failedJobsHistoryLimit: 4
+  jobTemplate:
+    spec:
+      activeDeadlineSeconds: 1800
+      backoffLimit: 1
+      template:
+        metadata:
+          labels:
+            app: unused-photos
+            app.kubernetes.io/part-of: food-tracker
+            food-tracker/postgres-client: 'true'
+        spec:
+          automountServiceAccountToken: false
+          restartPolicy: Never
+          nodeSelector:
+            kubernetes.io/arch: amd64
+          imagePullSecrets:
+          - name: harbor-creds
+          securityContext:
+            runAsGroup: 10001
+            runAsNonRoot: true
+            runAsUser: 10001
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+          - name: unused-photos
+            image: cr.priv.mlops-club.org/food-tracker/app:${FOOD_TRACKER_APP_VERSION}
+            command: [python, -m, food_tracker.photo_files, list]
+            env:
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: postgres
+                  key: password
+            - name: DATABASE_URL
+              value: postgresql://food:$(POSTGRES_PASSWORD)@postgres:5432/food
+            - name: PHOTO_DIR
+              value: /photos/files
+            resources:
+              requests:
+                cpu: 50m
+                memory: 128Mi
+              limits:
+                memory: 512Mi
+            securityContext:
+              allowPrivilegeEscalation: false
+              capabilities:
+                drop: [ALL]
+              readOnlyRootFilesystem: true
+            volumeMounts:
+            - mountPath: /photos
+              name: photos
+              readOnly: true
+          volumes:
+          - name: photos
+            persistentVolumeClaim:
+              claimName: photos
+              readOnly: true

@@ -28,8 +28,8 @@ flowchart LR
   job --> nas[(NAS)]
 ```
 
-- **Network:** only `traefik-public` reaches the app, and only the app and the backup reach Postgres. No pod
-  reaches the internet.
+- **Network:** only `traefik-public` reaches the app, and only the app, the backup and the count of unused
+  photos reach Postgres. No pod reaches the internet.
 - **amd64 only:** the app image is built for `linux/amd64`, and its pods are pinned to amd64 nodes.
 - **If `cluster-node-3` is off, the app is down.** Postgres files can't be on the NAS, because NFS file locking
   isn't safe for them.
@@ -227,6 +227,33 @@ and deletes files and never changes one.
 - **If the NAS goes down while the app runs,** the rest of the app works; opening or saving a photo waits for
   the NAS, so the app sets its own time limit and answers with an error.
 - **If the NAS is down when the app starts,** the app waits until the NAS is back.
+
+**Unused photo files.** If the server stops just while someone removes their account, photo files can stay on the NAS
+without a line in the log. The CronJob `unused-photos` counts them every Monday at 12:00 UTC and changes nothing. Read
+the last line of its newest log, `N unused files`:
+
+```bash
+kubectl -n food-tracker get jobs --sort-by=.metadata.creationTimestamp
+kubectl -n food-tracker logs job/<newest unused-photos job> --tail=1
+```
+
+Also count a day after a crash, or a day after the app logs `photo files of a removed account are left`. Files less
+than a day old are skipped, so counting sooner misses them:
+
+```bash
+kubectl -n food-tracker create job --from=cronjob/unused-photos unused-photos-by-hand
+kubectl -n food-tracker logs job/unused-photos-by-hand --tail=1 --follow
+kubectl -n food-tracker delete job unused-photos-by-hand
+```
+
+If N isn't 0, someone who has looked at the number deletes the files, and types N when asked:
+
+```bash
+kubectl -n food-tracker exec -it deployment/food-tracker -- python -m food_tracker.photo_files delete
+```
+
+`delete` refuses while a photo's file is missing, or when the database has no photos at all. Then something else is
+wrong: don't delete files by hand, ask whoever maintains the app first.
 
 ## Remove
 
