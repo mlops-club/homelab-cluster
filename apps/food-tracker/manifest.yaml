@@ -1,12 +1,13 @@
 # manifest.yaml
-# Purpose: Kubernetes objects for the food-tracker app at food.mlops-club.org (public)
+# Purpose: Kubernetes objects for the food-tracker app at line-upon-line.mlops-club.org (public)
 # Scope: Namespace, NetworkPolicies, Postgres (ConfigMap, Service, StatefulSet), app (PersistentVolumeClaim,
-#     Deployment, Service, Ingress), weekly count of unused photo files (CronJob)
+#     Deployment, Service, Ingress), redirect from
+#     lxl.mlops-club.org (ConfigMap, Deployment, Service), weekly count of unused photo files (CronJob)
 # Overview: One web/API pod and one Postgres pod. Postgres keeps its data on a 20Gi local-path-retain volume
 #     on cluster-node-3, because NFS doesn't give Postgres safe file locking; both pods are pinned to that
-#     node. The NetworkPolicies block everything by default, then allow: traefik-public to the app, the app
-#     and the jobs to Postgres, and DNS. The app has no internet access. One app replica with the Recreate
-#     strategy, so an old and a new version never use the database at the same time.
+#     node. The NetworkPolicies block everything by default, then allow: traefik-public to the app and to the
+#     redirect, the app and the jobs to Postgres, and DNS. The app has no internet access. One app replica with
+#     the Recreate strategy, so an old and a new version never use the database at the same time.
 # Dependencies: StorageClasses local-path-retain and nas-nfs-retain (both in
 #     apps/k2/storage-classes.yaml), the NAS (without it the app pod can't start); Secret postgres (made by
 #     deploy.sh); Secret harbor-creds (image pull, made by hand); ingress class traefik-public
@@ -336,7 +337,7 @@ spec:
           value: postgresql://food:$(POSTGRES_PASSWORD)@postgres:5432/food
         # Must match the address in the browser exactly, or sign-in fails.
         - name: PUBLIC_URL
-          value: https://food.mlops-club.org
+          value: https://line-upon-line.mlops-club.org
         # Cloudflare sets this header and refuses requests that bring their own. Only safe while the
         # NetworkPolicy lets in nothing but traefik-public.
         - name: CLIENT_ADDRESS_HEADER
@@ -415,6 +416,131 @@ spec:
   selector:
     app: food-tracker
 ---
+# https://lxl.mlops-club.org: sends visitors to the main address, with the same path and query. Never the app itself.
+# 302, not 301 or 308: browsers don't remember it, so it can change.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  labels:
+    app: short-address
+    app.kubernetes.io/part-of: food-tracker
+  name: short-address
+  namespace: food-tracker
+data:
+  nginx.conf: |
+    pid /tmp/nginx.pid;
+    error_log /dev/stderr warn;
+    events {}
+    http {
+      access_log off;
+      server_tokens off;
+      client_body_temp_path /tmp/body;
+      proxy_temp_path /tmp/proxy;
+      fastcgi_temp_path /tmp/fastcgi;
+      uwsgi_temp_path /tmp/uwsgi;
+      scgi_temp_path /tmp/scgi;
+      server {
+        listen 8080;
+        return 302 https://line-upon-line.mlops-club.org$request_uri;
+      }
+    }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  labels:
+    app: short-address
+    app.kubernetes.io/part-of: food-tracker
+  name: short-address
+  namespace: food-tracker
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: short-address
+  template:
+    metadata:
+      labels:
+        app: short-address
+        app.kubernetes.io/part-of: food-tracker
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsGroup: 101
+        runAsNonRoot: true
+        runAsUser: 101
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+      - name: nginx
+        image: docker.io/nginxinc/nginx-unprivileged:1.29-alpine@sha256:0c79d56aee561a1d81c63f00eee5fb5fe29279560cdc55e91425133104c7fbe6
+        command: [nginx, -c, /config/nginx.conf, -g, daemon off;]
+        ports:
+        - containerPort: 8080
+          name: http
+        readinessProbe:
+          tcpSocket:
+            port: http
+        resources:
+          requests:
+            cpu: 10m
+            memory: 16Mi
+          limits:
+            memory: 64Mi
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop: [ALL]
+          readOnlyRootFilesystem: true
+        volumeMounts:
+        - mountPath: /config
+          name: config
+        - mountPath: /tmp
+          name: tmp
+      volumes:
+      - name: config
+        configMap:
+          name: short-address
+      - name: tmp
+        emptyDir:
+          sizeLimit: 16Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  labels:
+    app: short-address
+    app.kubernetes.io/part-of: food-tracker
+  name: short-address
+  namespace: food-tracker
+spec:
+  ports:
+  - name: http
+    port: 80
+    targetPort: http
+  selector:
+    app: short-address
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  labels:
+    app.kubernetes.io/part-of: food-tracker
+  name: short-address-from-traefik-public
+  namespace: food-tracker
+spec:
+  podSelector:
+    matchLabels:
+      app: short-address
+  policyTypes: [Ingress]
+  ingress:
+  - from:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: traefik-public
+    ports:
+    - port: http
+---
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
@@ -427,7 +553,7 @@ metadata:
 spec:
   ingressClassName: traefik-public
   rules:
-  - host: food.mlops-club.org
+  - host: line-upon-line.mlops-club.org
     http:
       paths:
       - path: /
@@ -435,6 +561,17 @@ spec:
         backend:
           service:
             name: food-tracker
+            port:
+              name: http
+  # In the same Ingress as the main address, so that one change closes both.
+  - host: lxl.mlops-club.org
+    http:
+      paths:
+      - path: /
+        pathType: Prefix
+        backend:
+          service:
+            name: short-address
             port:
               name: http
 ---

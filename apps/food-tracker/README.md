@@ -5,14 +5,14 @@
 **Scope**: `apps/food-tracker/`: access, deployment, updates, backup and restore. The app's code and image are
     built elsewhere.
 
-**Overview**: A web app with its own sign-in and one Postgres database, at https://food.mlops-club.org,
+**Overview**: A web app with its own sign-in and one Postgres database, at https://line-upon-line.mlops-club.org,
     public through the Cloudflare tunnel. The database is on the disk of `cluster-node-3`; a daily backup goes to
     the NAS.
 
 **Dependencies**: Harbor project `food-tracker`, `traefik-public`, StorageClasses `local-path-retain` and
     `nas-nfs-retain` (`apps/k2/storage-classes.yaml`)
 
-**Exports**: Namespace `food-tracker`, https://food.mlops-club.org
+**Exports**: Namespace `food-tracker`, https://line-upon-line.mlops-club.org
 
 **Related**: `access.yaml`, `manifest.yaml`, `deploy.sh`, `backup.yaml`, `restore-test-job.yaml`
 
@@ -30,6 +30,8 @@ flowchart LR
 
 - **Network:** only `traefik-public` reaches the app, and only the app, the backup and the count of unused
   photos reach Postgres. No pod reaches the internet.
+- **Short address:** https://lxl.mlops-club.org answers every request with a redirect to the main address and keeps
+  the path and query. The app knows only the main address (`PUBLIC_URL`).
 - **amd64 only:** the app image is built for `linux/amd64`, and its pods are pinned to amd64 nodes.
 - **If `cluster-node-3` is off, the app is down.** Postgres files can't be on the NAS, because NFS file locking
   isn't safe for them.
@@ -75,14 +77,16 @@ layout by itself when it starts, and can't change it back. So, for a version tha
 For any other version, going back is deploying the previous tag.
 
 **Going back to a version made for the private address:** take the public address off first, by applying the
-Ingress and the NetworkPolicy of that version's `manifest.yaml`. Check that https://food.mlops-club.org answers
-404, and only then deploy the old tag. Versions for the private address aren't meant for public visitors.
+Ingress and the NetworkPolicy of that version's `manifest.yaml`. Check that both
+https://line-upon-line.mlops-club.org and https://lxl.mlops-club.org answer 404, and only then deploy the old tag.
+Versions for the private address aren't meant for public visitors.
 
 Check:
 
 ```bash
 kubectl -n food-tracker get pods
-curl -sS -o /dev/null -w '%{http_code}\n' https://food.mlops-club.org/healthz   # 200
+curl -sS -o /dev/null -w '%{http_code}\n' https://line-upon-line.mlops-club.org/healthz   # 200
+curl -sS -o /dev/null -w '%{http_code} %{redirect_url}\n' 'https://lxl.mlops-club.org/a?b=c'   # 302, main address, /a?b=c
 ```
 
 ## Food Catalog
