@@ -336,9 +336,9 @@ spec:
         # Must match the address in the browser exactly, or sign-in fails.
         - name: PUBLIC_URL
           value: https://food.priv.mlops-club.org
-        # closed: nobody can create an account. README.md (First account) says how to open it for a moment.
+        # open: anyone who can open the address can create an account (README.md, Accounts).
         - name: SIGN_UP
-          value: closed
+          value: open
         - name: PHOTO_DIR
           value: /photos/files
         - name: LOG_JSON
