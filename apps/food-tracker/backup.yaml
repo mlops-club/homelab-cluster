@@ -42,6 +42,9 @@ data:
     echo "${digest}  ${name}" >"${dest}/${name}.sha256"
     mv -- "${partial}" "${dest}/${name}"
     echo "wrote ${name}: $(stat -c %s "${dest}/${name}") bytes, ${tables} tables"
+    # The app refuses new entries above a limit on this size. Not knowing it doesn't spoil the backup.
+    db_size="$(psql -XAtc 'SELECT pg_database_size(current_database())' || echo unknown)"
+    echo "database size: ${db_size} bytes"
 
     mapfile -t backups < <(find "${dest}" -maxdepth 1 -name 'food-tracker-*.dump' -printf '%f\n' | sort -r)
     for old in "${backups[@]:keep}"; do
