@@ -106,6 +106,16 @@ kubectl -n food-tracker logs job/catalog-load        # "... foods in the databas
 Sign-up is open: anyone who can open the address can create an account. Passwords are stored as salted Argon2id
 hashes. To close sign-up, set `SIGN_UP` to `closed` in `manifest.yaml` and deploy; existing accounts keep working.
 
+A cluster admin can also create an account, whether sign-up is open or closed. The password is typed, not shown, and not
+kept in the shell's history:
+
+```bash
+read -rsp 'Password: ' password
+printf '%s' "${password}" | kubectl -n food-tracker exec -i deployment/food-tracker -- \
+  python -m food_tracker.people add <email> --name '<name>'
+unset password
+```
+
 ## Backup
 
 Every day at 10:00 UTC, a job dumps the database to `/volume1/k8s-homelab/food-tracker-backup/archives` on the NAS
