@@ -347,6 +347,9 @@ spec:
         # open: anyone who can open the address can create an account (README.md, Accounts).
         - name: SIGN_UP
           value: open
+        # Above this size of the whole database, nothing new is saved (README.md, When the Database Is Full).
+        - name: DATABASE_LIMIT_GB
+          value: '5'
         - name: PHOTO_DIR
           value: /photos/files
         - name: LOG_JSON

@@ -167,6 +167,55 @@ Needs cluster admin and a backup copied from the NAS, here `food.dump`:
 
 3. Start the app with the matching version: `./apps/food-tracker/deploy.sh <image tag>`.
 
+## When the Database Is Full
+
+Above `DATABASE_LIMIT_GB` (`manifest.yaml`), the app saves nothing new for anyone. Reading and deleting still work.
+The limit protects the disk of `cluster-node-3`, which also holds etcd. Nobody is alerted. To check:
+
+```bash
+kubectl -n food-tracker logs deployment/food-tracker | grep DATABASE_LIMIT_GB   # a warning from 80 %, an error at the limit
+kubectl -n food-tracker logs job/<latest backup job> | grep 'database size'
+```
+
+The other steps need cluster admin. First find out what fills it:
+
+```bash
+kubectl -n food-tracker exec -i postgres-0 -- psql -U postgres food <<'SQL'
+-- The largest tables
+SELECT relname, pg_size_pretty(pg_total_relation_size(oid)) FROM pg_class
+  WHERE relkind = 'r' ORDER BY pg_total_relation_size(oid) DESC LIMIT 5;
+-- The three largest accounts of each table that has an account number
+SELECT format('SELECT %L AS table, user_id, pg_size_pretty(sum(pg_column_size(t))) AS size FROM %I t
+  GROUP BY user_id ORDER BY sum(pg_column_size(t)) DESC LIMIT 3', table_name, table_name)
+  FROM information_schema.columns WHERE table_schema = 'public' AND column_name = 'user_id' \gexec
+SQL
+kubectl -n food-tracker exec postgres-0 -- df -h /var/lib/postgresql/data      # free disk
+```
+
+**Normal use: raise the limit.** Set `DATABASE_LIMIT_GB` higher and [deploy](#deploy-update-go-back) the same tag.
+Leave at least 50 GB of the disk free.
+
+**One account fills it: remove the account.** This deletes the person's diary and photos, so it needs the
+owner's decision. Foods they shared stay, without their name. Deleting alone doesn't lower the size; `VACUUM FULL` does:
+
+1. [Make a backup by hand](#backup) and wait for it to succeed.
+2. Close sign-up (`SIGN_UP`, [Accounts](#accounts)), so that the same person doesn't come back at once.
+3. Look up the email of the account number, and remove the account. The command shows the account and asks for its
+   number:
+
+   ```bash
+   kubectl -n food-tracker exec postgres-0 -- psql -U postgres food -c 'SELECT user_id, email FROM users WHERE user_id = <number>'
+   kubectl -n food-tracker exec -it deployment/food-tracker -- python -m food_tracker.people remove <email>
+   ```
+
+4. Give the space back. Each table is locked while it is rewritten, so the app waits, and the disk needs room for a
+   second copy of the largest table:
+
+   ```bash
+   kubectl -n food-tracker exec postgres-0 -- psql -U postgres food -c 'VACUUM FULL'
+   kubectl -n food-tracker exec postgres-0 -- psql -U postgres food -c "SELECT pg_size_pretty(pg_database_size('food'))"
+   ```
+
 ## Photos
 
 Food photos are files in `/volume1/k8s-homelab/food-tracker-photos/files` on the NAS, not in Postgres. The app adds
