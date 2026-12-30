@@ -4,11 +4,12 @@
 # Scope: The taint dedicated=k5:NoSchedule on cluster-node-2; no pod is stopped or moved
 # Overview: `apply` first checks that every workload that must stay on the node tolerates the taint, and
 #     changes nothing if one doesn't: without the toleration it could not start again after a restart.
-#     `status` shows the taint, the memory Kubernetes may use, and the pods that don't belong on the node.
+#     `status` shows the taint and the pods that don't belong on the node.
 #     `revert` removes the taint.
 # Dependencies: kubectl; apply and revert need the right to change nodes
 # Usage: ./nodes/cluster-node-2/reserve.sh apply|status|revert
-# Related: memory.sh, .ai/docs/adr/0008-reserve-node-2-for-k5/decision.md
+# Related: k3s-ansible/inventory/cluster/hosts.ini (sets the same taint when the node is built),
+#     .ai/docs/adr/0008-reserve-node-2-for-k5/decision.md
 
 set -euo pipefail
 
@@ -44,8 +45,6 @@ check_tolerations() {
 
 show_status() {
   echo "Taints on ${NODE}: $(kubectl get node "${NODE}" --output jsonpath='{.spec.taints}')"
-  echo "Memory Kubernetes may use: $(kubectl get node "${NODE}" --output \
-    jsonpath='{.status.allocatable.memory} of {.status.capacity.memory}')"
   echo "Pods on ${NODE} without the toleration (DaemonSet pods left out):"
   kubectl get pods --all-namespaces --field-selector "spec.nodeName=${NODE},status.phase=Running" \
     --output go-template="${PODS_TEMPLATE}"

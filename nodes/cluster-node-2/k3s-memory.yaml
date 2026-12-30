@@ -1,7 +1,0 @@
-# Purpose: Cap the memory Kubernetes pods may use on cluster-node-2
-# Scope: k3s drop-in for this node, installed as /etc/rancher/k3s/config.yaml.d/50-k5-memory.yaml
-# Overview: Reserves 6 GiB for everything outside Kubernetes: K5, its agents, builds, k3s and the system.
-#     The node has 11.4 GiB, so all pods together get at most 5.4 GiB.
-# Related: memory.sh, .ai/docs/adr/0008-reserve-node-2-for-k5/decision.md
-kubelet-arg+:
-  - system-reserved=memory=6Gi

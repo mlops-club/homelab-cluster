@@ -25,7 +25,7 @@ documentation:
     - adr/0002-traefik-default-certificate/decision.md (default TLSStore per Traefik, label-scoped CRD provider, Reflector removed)
     - adr/0006-macbook-cluster-node/decision.md (MacBook Pro as k3s agent cluster-node-5: Lima VM, Tailscale, always-on host settings)
     - adr/0007-macbook-k5-compute/decision.md (K5 compute node on macOS beside the cluster-node-5 VM: limits, memory split, firewall rule that keeps jobs off the home network)
-    - adr/0008-reserve-node-2-for-k5/decision.md (taint and memory cap that reserve cluster-node-2 for K5; tolerations; Golden Rules Studio memory)
+    - adr/0008-reserve-node-2-for-k5/decision.md (taint that reserves cluster-node-2 for K5; tolerations; Golden Rules Studio memory)
 
 howto:
   location: .ai/howto/
@@ -82,7 +82,6 @@ scripts:
     uninstall: macbook-node/uninstall.sh (drain/delete cluster-node-5 and its VM)
   cluster_node_2:
     reserve: nodes/cluster-node-2/reserve.sh apply|status|revert (taint that reserves the node for K5)
-    memory: sudo nodes/cluster-node-2/memory.sh apply|revert (cap on the memory pods may use; run on the node)
   apps:
     come_follow_me: apps/come-follow-me-app/deploy.sh (deploy CFM app)
     seminary_feedback: apps/seminary-feedback/deploy.sh (deploy Seminary app)
