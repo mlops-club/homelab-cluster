@@ -1,0 +1,432 @@
+# manifest.yaml
+# Purpose: Kubernetes objects for the food-tracker app at food.priv.mlops-club.org (Tailscale only)
+# Scope: Namespace, NetworkPolicies, Postgres (ConfigMap, Service, StatefulSet), app (PersistentVolumeClaim,
+#     Deployment, Service, Ingress)
+# Overview: One web/API pod and one Postgres pod. Postgres keeps its data on a 20Gi local-path-retain volume
+#     on cluster-node-3, because NFS doesn't give Postgres safe file locking; both pods are pinned to that
+#     node. The NetworkPolicies block everything by default, then allow: traefik-private to the app, the app
+#     and the backup to Postgres, and DNS. The app has no internet access. One app replica with the Recreate
+#     strategy, so an old and a new version never use the database at the same time.
+# Dependencies: StorageClasses local-path-retain and nas-nfs-retain (both in
+#     apps/k2/storage-classes.yaml), the NAS (without it the app pod can't start); Secret postgres (made by
+#     deploy.sh); Secret harbor-creds (image pull, made by hand); ingress class traefik-private
+# Environment: FOOD_TRACKER_APP_VERSION is substituted by deploy.sh via envsubst
+# Usage: ./apps/food-tracker/deploy.sh <image tag>
+# Related: access.yaml, deploy.sh, backup.yaml, README.md
+apiVersion: v1
+kind: Namespace
+metadata:
+  labels:
+    app.kubernetes.io/part-of: food-tracker
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/warn: restricted
+  name: food-tracker
+---
+# Every pod: no traffic in, and only DNS out. The policies below add to this one.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  labels:
+    app.kubernetes.io/part-of: food-tracker
+  name: default
+  namespace: food-tracker
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+  egress:
+  - to:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: kube-system
+      podSelector:
+        matchLabels:
+          k8s-app: kube-dns
+    ports:
+    - port: 53
+      protocol: UDP
+    - port: 53
+      protocol: TCP
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  labels:
+    app.kubernetes.io/part-of: food-tracker
+  name: app-from-traefik-private
+  namespace: food-tracker
+spec:
+  podSelector:
+    matchLabels:
+      app: food-tracker
+  policyTypes: [Ingress]
+  ingress:
+  - from:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: traefik-private
+    ports:
+    - port: http
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  labels:
+    app.kubernetes.io/part-of: food-tracker
+  name: postgres-from-clients
+  namespace: food-tracker
+spec:
+  podSelector:
+    matchLabels:
+      app: postgres
+  policyTypes: [Ingress]
+  ingress:
+  - from:
+    - podSelector:
+        matchLabels:
+          food-tracker/postgres-client: 'true'
+    ports:
+    - port: 5432
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  labels:
+    app.kubernetes.io/part-of: food-tracker
+  name: clients-to-postgres
+  namespace: food-tracker
+spec:
+  podSelector:
+    matchLabels:
+      food-tracker/postgres-client: 'true'
+  policyTypes: [Egress]
+  egress:
+  - to:
+    - podSelector:
+        matchLabels:
+          app: postgres
+    ports:
+    - port: 5432
+---
+# Runs once, when the data folder is empty. The app owns its database but isn't a superuser.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  labels:
+    app.kubernetes.io/part-of: food-tracker
+  name: postgres-init
+  namespace: food-tracker
+data:
+  10-food.sql: |
+    \set password `cat /run/secrets/postgres/password`
+    CREATE ROLE food LOGIN PASSWORD :'password';
+    CREATE DATABASE food OWNER food;
+---
+apiVersion: v1
+kind: Service
+metadata:
+  labels:
+    app: postgres
+    app.kubernetes.io/part-of: food-tracker
+  name: postgres
+  namespace: food-tracker
+spec:
+  ports:
+  - name: postgres
+    port: 5432
+    targetPort: 5432
+  selector:
+    app: postgres
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  labels:
+    app: postgres
+    app.kubernetes.io/part-of: food-tracker
+  name: postgres
+  namespace: food-tracker
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: postgres
+  serviceName: postgres
+  # The claim outlives the StatefulSet, and its volume outlives the claim (reclaimPolicy Retain).
+  persistentVolumeClaimRetentionPolicy:
+    whenDeleted: Retain
+    whenScaled: Retain
+  template:
+    metadata:
+      labels:
+        app: postgres
+        app.kubernetes.io/part-of: food-tracker
+    spec:
+      automountServiceAccountToken: false
+      # The volume is on this node's disk.
+      nodeSelector:
+        kubernetes.io/hostname: cluster-node-3
+      # Postgres stops cleanly within this time.
+      terminationGracePeriodSeconds: 60
+      securityContext:
+        fsGroup: 999
+        fsGroupChangePolicy: OnRootMismatch
+        runAsGroup: 999
+        runAsNonRoot: true
+        runAsUser: 999
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+      - name: postgres
+        # Stay on major version 17: a new major version needs a dump and restore, not a new tag.
+        image: docker.io/library/postgres:17.12-bookworm@sha256:b05ed042e6779f57c6a9b67eb475035c254a7ac8b6dfb1280491aa5bd83da3b8
+        env:
+        - name: POSTGRES_PASSWORD_FILE
+          value: /run/secrets/postgres/superuser-password
+        - name: POSTGRES_INITDB_ARGS
+          value: --data-checksums --auth-host=scram-sha-256
+        - name: PGDATA
+          value: /var/lib/postgresql/data/pgdata
+        ports:
+        - containerPort: 5432
+          name: postgres
+        # Over TCP, because the temporary server of the first start listens on the socket only.
+        readinessProbe:
+          exec:
+            command: [pg_isready, -h, 127.0.0.1, -U, food, -d, food]
+          periodSeconds: 10
+          timeoutSeconds: 5
+        resources:
+          requests:
+            cpu: 100m
+            memory: 1Gi
+          limits:
+            memory: 2Gi
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop: [ALL]
+          readOnlyRootFilesystem: true
+        volumeMounts:
+        - mountPath: /var/lib/postgresql/data
+          name: data
+        - mountPath: /run/secrets/postgres
+          name: password
+          readOnly: true
+        - mountPath: /docker-entrypoint-initdb.d
+          name: init
+          readOnly: true
+        - mountPath: /var/run/postgresql
+          name: run
+        - mountPath: /tmp
+          name: tmp
+        - mountPath: /dev/shm
+          name: shm
+      volumes:
+      - name: password
+        secret:
+          secretName: postgres
+      - name: init
+        configMap:
+          name: postgres-init
+      - name: run
+        emptyDir: {}
+      - name: tmp
+        emptyDir:
+          sizeLimit: 1Gi
+      - name: shm
+        emptyDir:
+          medium: Memory
+          sizeLimit: 256Mi
+  volumeClaimTemplates:
+  - metadata:
+      labels:
+        app.kubernetes.io/part-of: food-tracker
+      name: data
+    spec:
+      accessModes: [ReadWriteOnce]
+      resources:
+        requests:
+          storage: 20Gi
+      storageClassName: local-path-retain
+---
+# Photos, on the NAS in food-tracker-photos. The app only adds and deletes files. The backup doesn't include them.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  labels:
+    app.kubernetes.io/part-of: food-tracker
+  name: photos
+  namespace: food-tracker
+spec:
+  accessModes: [ReadWriteMany]
+  resources:
+    requests:
+      storage: 20Gi
+  storageClassName: nas-nfs-retain
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  labels:
+    app: food-tracker
+    app.kubernetes.io/part-of: food-tracker
+  name: food-tracker
+  namespace: food-tracker
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: food-tracker
+  template:
+    metadata:
+      labels:
+        app: food-tracker
+        app.kubernetes.io/part-of: food-tracker
+        food-tracker/postgres-client: 'true'
+    spec:
+      automountServiceAccountToken: false
+      # Next to its database; the image is linux/amd64 only.
+      nodeSelector:
+        kubernetes.io/arch: amd64
+        kubernetes.io/hostname: cluster-node-3
+      imagePullSecrets:
+      - name: harbor-creds
+      securityContext:
+        # Lets the app make its folder on the NAS volume.
+        fsGroup: 10001
+        fsGroupChangePolicy: OnRootMismatch
+        runAsGroup: 10001
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+      # The volume's top folder belongs to root. The app keeps photos in a folder it owns, so other users can
+      # read them but not change or delete them.
+      - name: photo-folder
+        image: cr.priv.mlops-club.org/food-tracker/app:${FOOD_TRACKER_APP_VERSION}
+        command: [mkdir, -p, -m, '2755', /photos/files]
+        resources:
+          requests:
+            cpu: 10m
+            memory: 16Mi
+          limits:
+            memory: 64Mi
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop: [ALL]
+          readOnlyRootFilesystem: true
+        volumeMounts:
+        - mountPath: /photos
+          name: photos
+      containers:
+      - name: food-tracker
+        image: cr.priv.mlops-club.org/food-tracker/app:${FOOD_TRACKER_APP_VERSION}
+        env:
+        - name: POSTGRES_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: postgres
+              key: password
+        - name: DATABASE_URL
+          value: postgresql://food:$(POSTGRES_PASSWORD)@postgres:5432/food
+        # Must match the address in the browser exactly, or sign-in fails.
+        - name: PUBLIC_URL
+          value: https://food.priv.mlops-club.org
+        # open: anyone who can open the address can create an account (README.md, Accounts).
+        - name: SIGN_UP
+          value: open
+        - name: PHOTO_DIR
+          value: /photos/files
+        - name: LOG_JSON
+          value: 'true'
+        - name: LOG_LEVEL
+          value: INFO
+        ports:
+        - containerPort: 8000
+          name: http
+        # The app changes the database layout before it listens, so it gets up to 10 minutes to start.
+        startupProbe:
+          tcpSocket:
+            port: http
+          periodSeconds: 5
+          failureThreshold: 120
+        # /healthz also checks Postgres; the liveness probe doesn't, so a Postgres restart leaves the app up.
+        readinessProbe:
+          httpGet:
+            path: /healthz
+            port: http
+          timeoutSeconds: 5
+        livenessProbe:
+          tcpSocket:
+            port: http
+          periodSeconds: 20
+        resources:
+          requests:
+            cpu: 100m
+            memory: 512Mi
+          limits:
+            memory: 1Gi
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop: [ALL]
+          readOnlyRootFilesystem: true
+        volumeMounts:
+        - mountPath: /photos
+          name: photos
+        - mountPath: /tmp
+          name: tmp
+      volumes:
+      - name: photos
+        persistentVolumeClaim:
+          claimName: photos
+      - name: tmp
+        emptyDir:
+          sizeLimit: 1Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  labels:
+    app: food-tracker
+    app.kubernetes.io/part-of: food-tracker
+  name: food-tracker
+  namespace: food-tracker
+spec:
+  ports:
+  - name: http
+    port: 80
+    targetPort: http
+  selector:
+    app: food-tracker
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+    traefik.ingress.kubernetes.io/router.tls: 'true'
+  labels:
+    app.kubernetes.io/part-of: food-tracker
+  name: food-tracker
+  namespace: food-tracker
+spec:
+  ingressClassName: traefik-private
+  rules:
+  - host: food.priv.mlops-club.org
+    http:
+      paths:
+      - path: /
+        pathType: Prefix
+        backend:
+          service:
+            name: food-tracker
+            port:
+              name: http
+  tls:
+  - hosts:
+    - food.priv.mlops-club.org

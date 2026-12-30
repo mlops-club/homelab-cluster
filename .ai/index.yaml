@@ -83,6 +83,7 @@ scripts:
     come_follow_me: apps/come-follow-me-app/deploy.sh (deploy CFM app)
     seminary_feedback: apps/seminary-feedback/deploy.sh (deploy Seminary app)
     personal_finance: apps/personal-finance/deploy.sh (deploy personal-finance FIRE planner)
+    food_tracker: apps/food-tracker/deploy.sh <image tag> (deploy the food-tracker app and its Postgres)
     k2: apps/k2/deploy.sh (deploy K2, the K5 daemon)
     k2_agents_image: apps/k2/build.sh, then apps/k2/push.sh (assemble the amd64 k2-agents and k2-backup images without Docker, then push them to Harbor)
   quality:

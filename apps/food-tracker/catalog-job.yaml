@@ -1,0 +1,72 @@
+# catalog-job.yaml
+# Purpose: One-time Job that loads the public USDA food catalog into the food-tracker database
+# Scope: Job catalog-load in namespace food-tracker
+# Overview: The catalog file is inside the app image, so the pod needs no internet, only Postgres (label
+#     food-tracker/postgres-client). Takes about 2 minutes. Loading again leaves the same foods. The Job
+#     removes itself a day after it ends.
+# Dependencies: manifest.yaml deployed and Postgres ready; Secrets postgres and harbor-creds
+# Environment: FOOD_TRACKER_APP_VERSION, the deployed image tag, is substituted via envsubst
+# Usage: see README.md (Food Catalog)
+# Related: manifest.yaml, deploy.sh, README.md
+apiVersion: batch/v1
+kind: Job
+metadata:
+  labels:
+    app.kubernetes.io/part-of: food-tracker
+  name: catalog-load
+  namespace: food-tracker
+spec:
+  activeDeadlineSeconds: 1800
+  backoffLimit: 1
+  ttlSecondsAfterFinished: 86400
+  template:
+    metadata:
+      labels:
+        app: catalog-load
+        app.kubernetes.io/part-of: food-tracker
+        food-tracker/postgres-client: 'true'
+    spec:
+      automountServiceAccountToken: false
+      restartPolicy: Never
+      nodeSelector:
+        kubernetes.io/arch: amd64
+        kubernetes.io/hostname: cluster-node-3
+      imagePullSecrets:
+      - name: harbor-creds
+      securityContext:
+        runAsGroup: 10001
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+      - name: catalog-load
+        image: cr.priv.mlops-club.org/food-tracker/app:${FOOD_TRACKER_APP_VERSION}
+        command: [python, -m, food_tracker.seed, load, catalog.jsonl.gz]
+        workingDir: /app
+        env:
+        - name: POSTGRES_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: postgres
+              key: password
+        - name: DATABASE_URL
+          value: postgresql://food:$(POSTGRES_PASSWORD)@postgres:5432/food
+        resources:
+          requests:
+            cpu: 100m
+            memory: 256Mi
+          limits:
+            memory: 1Gi
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop: [ALL]
+          readOnlyRootFilesystem: true
+        volumeMounts:
+        - mountPath: /tmp
+          name: tmp
+      volumes:
+      - name: tmp
+        emptyDir:
+          sizeLimit: 1Gi
