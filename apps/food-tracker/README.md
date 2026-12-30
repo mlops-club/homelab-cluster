@@ -180,22 +180,22 @@ kubectl -n food-tracker logs job/<latest backup job> | grep 'database size'
 The other steps need cluster admin. First find out what fills it:
 
 ```bash
+# The accounts that store the most, by number only
+kubectl -n food-tracker exec deployment/food-tracker -- python -m food_tracker.people storage
+# The largest tables
 kubectl -n food-tracker exec -i postgres-0 -- psql -U postgres food <<'SQL'
--- The largest tables
 SELECT relname, pg_size_pretty(pg_total_relation_size(oid)) FROM pg_class
-  WHERE relkind = 'r' ORDER BY pg_total_relation_size(oid) DESC LIMIT 5;
--- The three largest accounts of each table that has an account number
-SELECT format('SELECT %L AS table, user_id, pg_size_pretty(sum(pg_column_size(t))) AS size FROM %I t
-  GROUP BY user_id ORDER BY sum(pg_column_size(t)) DESC LIMIT 3', table_name, table_name)
-  FROM information_schema.columns WHERE table_schema = 'public' AND column_name = 'user_id' \gexec
+  WHERE relkind = 'r' AND relnamespace = 'public'::regnamespace
+  ORDER BY pg_total_relation_size(oid) DESC LIMIT 5;
 SQL
-kubectl -n food-tracker exec postgres-0 -- df -h /var/lib/postgresql/data      # free disk
+# Free disk
+kubectl -n food-tracker exec postgres-0 -- df -h /var/lib/postgresql/data
 ```
 
-**Normal use: raise the limit.** Set `DATABASE_LIMIT_GB` higher and [deploy](#deploy-update-go-back) the same tag.
+**Real people's accounts: raise the limit.** Set `DATABASE_LIMIT_GB` higher and [deploy](#deploy-update-go-back) the same tag.
 Leave at least 50 GB of the disk free.
 
-**One account fills it: remove the account.** This deletes the person's diary and photos, so it needs the
+**An account made to fill it: remove the account.** This deletes the person's diary and photos, so it needs the
 owner's decision. Foods they shared stay, without their name. Deleting alone doesn't lower the size; `VACUUM FULL` does:
 
 1. [Make a backup by hand](#backup) and wait for it to succeed.
