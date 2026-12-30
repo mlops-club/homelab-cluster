@@ -176,6 +176,9 @@ the NAS into one folder, then:
 The script restores into a throwaway Postgres container without network, prints the rows per table, and removes the
 container. It never touches the cluster and writes no decrypted file.
 
+The first run downloads the Postgres image, so the machine needs internet once. The image exists for Intel and for
+Apple silicon, and the script works with the bash 3.2 that comes with macOS.
+
 ## Remove
 
 Deleting the namespace deletes the app. The database's volume on `cluster-node-3` and the backups on the NAS
