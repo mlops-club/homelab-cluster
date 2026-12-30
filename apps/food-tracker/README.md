@@ -5,14 +5,14 @@
 **Scope**: `apps/food-tracker/`: access, deployment, updates, backup and restore. The app's code and image are
     built elsewhere.
 
-**Overview**: A web app with its own sign-in and one Postgres database, at https://food.priv.mlops-club.org,
-    reachable over Tailscale only. The database is on the disk of `cluster-node-3`; a daily backup goes to
+**Overview**: A web app with its own sign-in and one Postgres database, at https://food.mlops-club.org,
+    public through the Cloudflare tunnel. The database is on the disk of `cluster-node-3`; a daily backup goes to
     the NAS.
 
-**Dependencies**: Harbor project `food-tracker`, `traefik-private`, StorageClasses `local-path-retain` and
+**Dependencies**: Harbor project `food-tracker`, `traefik-public`, StorageClasses `local-path-retain` and
     `nas-nfs-retain` (`apps/k2/storage-classes.yaml`)
 
-**Exports**: Namespace `food-tracker`, https://food.priv.mlops-club.org
+**Exports**: Namespace `food-tracker`, https://food.mlops-club.org
 
 **Related**: `access.yaml`, `manifest.yaml`, `deploy.sh`, `backup.yaml`, `restore-test-job.yaml`
 
@@ -22,13 +22,13 @@
 
 ```mermaid
 flowchart LR
-  browser[Browser on Tailscale] --> traefik[traefik-private] --> app[food-tracker :8000]
+  browser[Browser] --> cloudflare[Cloudflare tunnel] --> traefik[traefik-public] --> app[food-tracker :8000]
   app --> pg[(Postgres, disk of cluster-node-3)]
   job[Daily backup job] --> pg
   job --> nas[(NAS)]
 ```
 
-- **Network:** only `traefik-private` reaches the app, and only the app and the backup reach Postgres. No pod
+- **Network:** only `traefik-public` reaches the app, and only the app and the backup reach Postgres. No pod
   reaches the internet.
 - **amd64 only:** the app image is built for `linux/amd64`, and its pods are pinned to amd64 nodes.
 - **If `cluster-node-3` is off, the app is down.** Postgres files can't be on the NAS, because NFS file locking
@@ -76,7 +76,7 @@ Check:
 
 ```bash
 kubectl -n food-tracker get pods
-curl -sS -o /dev/null -w '%{http_code}\n' https://food.priv.mlops-club.org/healthz   # 200
+curl -sS -o /dev/null -w '%{http_code}\n' https://food.mlops-club.org/healthz   # 200
 ```
 
 ## Food Catalog

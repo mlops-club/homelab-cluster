@@ -1,15 +1,15 @@
 # manifest.yaml
-# Purpose: Kubernetes objects for the food-tracker app at food.priv.mlops-club.org (Tailscale only)
+# Purpose: Kubernetes objects for the food-tracker app at food.mlops-club.org (public)
 # Scope: Namespace, NetworkPolicies, Postgres (ConfigMap, Service, StatefulSet), app (PersistentVolumeClaim,
 #     Deployment, Service, Ingress)
 # Overview: One web/API pod and one Postgres pod. Postgres keeps its data on a 20Gi local-path-retain volume
 #     on cluster-node-3, because NFS doesn't give Postgres safe file locking; both pods are pinned to that
-#     node. The NetworkPolicies block everything by default, then allow: traefik-private to the app, the app
+#     node. The NetworkPolicies block everything by default, then allow: traefik-public to the app, the app
 #     and the backup to Postgres, and DNS. The app has no internet access. One app replica with the Recreate
 #     strategy, so an old and a new version never use the database at the same time.
 # Dependencies: StorageClasses local-path-retain and nas-nfs-retain (both in
 #     apps/k2/storage-classes.yaml), the NAS (without it the app pod can't start); Secret postgres (made by
-#     deploy.sh); Secret harbor-creds (image pull, made by hand); ingress class traefik-private
+#     deploy.sh); Secret harbor-creds (image pull, made by hand); ingress class traefik-public
 # Environment: FOOD_TRACKER_APP_VERSION is substituted by deploy.sh via envsubst
 # Usage: ./apps/food-tracker/deploy.sh <image tag>
 # Related: access.yaml, deploy.sh, backup.yaml, README.md
@@ -52,6 +52,7 @@ kind: NetworkPolicy
 metadata:
   labels:
     app.kubernetes.io/part-of: food-tracker
+  # Allows traefik-public only. The name stays, because a rename would leave the old policy behind.
   name: app-from-traefik-private
   namespace: food-tracker
 spec:
@@ -63,7 +64,7 @@ spec:
   - from:
     - namespaceSelector:
         matchLabels:
-          kubernetes.io/metadata.name: traefik-private
+          kubernetes.io/metadata.name: traefik-public
     ports:
     - port: http
 ---
@@ -335,7 +336,7 @@ spec:
           value: postgresql://food:$(POSTGRES_PASSWORD)@postgres:5432/food
         # Must match the address in the browser exactly, or sign-in fails.
         - name: PUBLIC_URL
-          value: https://food.priv.mlops-club.org
+          value: https://food.mlops-club.org
         # open: anyone who can open the address can create an account (README.md, Accounts).
         - name: SIGN_UP
           value: open
@@ -408,16 +409,15 @@ apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
   annotations:
-    traefik.ingress.kubernetes.io/router.entrypoints: websecure
-    traefik.ingress.kubernetes.io/router.tls: 'true'
+    traefik.ingress.kubernetes.io/router.entrypoints: web
   labels:
     app.kubernetes.io/part-of: food-tracker
   name: food-tracker
   namespace: food-tracker
 spec:
-  ingressClassName: traefik-private
+  ingressClassName: traefik-public
   rules:
-  - host: food.priv.mlops-club.org
+  - host: food.mlops-club.org
     http:
       paths:
       - path: /
@@ -427,6 +427,3 @@ spec:
             name: food-tracker
             port:
               name: http
-  tls:
-  - hosts:
-    - food.priv.mlops-club.org
