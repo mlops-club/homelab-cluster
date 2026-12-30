@@ -230,7 +230,7 @@ and deletes files and never changes one.
 
 **Unused photo files.** If the server stops just while someone removes their account, photo files can stay on the NAS
 without a line in the log. The CronJob `unused-photos` counts them every Monday at 12:00 UTC and changes nothing. Read
-the last line of its newest log, `N unused files`:
+the last line of its newest log, `F files in the database, M of them missing. N unused files.`:
 
 ```bash
 kubectl -n food-tracker get jobs --sort-by=.metadata.creationTimestamp
@@ -246,7 +246,12 @@ kubectl -n food-tracker logs job/unused-photos-by-hand --tail=1 --follow
 kubectl -n food-tracker delete job unused-photos-by-hand
 ```
 
-If N isn't 0, someone who has looked at the number deletes the files, and types N when asked:
+- **F is 0 while people have photos:** the job read the wrong database. N means nothing then.
+- **M isn't 0:** photos are missing, and the job still ends without an error. Check first that the NAS is mounted and
+  the folder isn't empty, then ask whoever maintains the app. Delete nothing.
+- **The job failed:** it couldn't read the database or the photo folder, and there is no count.
+
+If only N isn't 0, someone who has looked at the number deletes the files, and types N when asked:
 
 ```bash
 kubectl -n food-tracker exec -it deployment/food-tracker -- python -m food_tracker.photo_files delete
