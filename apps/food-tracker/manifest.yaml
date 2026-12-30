@@ -294,7 +294,7 @@ spec:
       imagePullSecrets:
       - name: harbor-creds
       securityContext:
-        # Makes the photo folder on the NAS writable for the app.
+        # Lets the app make its folder on the NAS volume.
         fsGroup: 10001
         fsGroupChangePolicy: OnRootMismatch
         runAsGroup: 10001
@@ -302,6 +302,26 @@ spec:
         runAsUser: 10001
         seccompProfile:
           type: RuntimeDefault
+      initContainers:
+      # The volume's top folder belongs to root. The app keeps photos in a folder it owns, so other users can
+      # read them but not change or delete them.
+      - name: photo-folder
+        image: cr.priv.mlops-club.org/food-tracker/app:${FOOD_TRACKER_APP_VERSION}
+        command: [mkdir, -p, -m, '2755', /photos/files]
+        resources:
+          requests:
+            cpu: 10m
+            memory: 16Mi
+          limits:
+            memory: 64Mi
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop: [ALL]
+          readOnlyRootFilesystem: true
+        volumeMounts:
+        - mountPath: /photos
+          name: photos
       containers:
       - name: food-tracker
         image: cr.priv.mlops-club.org/food-tracker/app:${FOOD_TRACKER_APP_VERSION}
@@ -320,7 +340,7 @@ spec:
         - name: SIGN_UP
           value: closed
         - name: PHOTO_DIR
-          value: /photos
+          value: /photos/files
         - name: LOG_JSON
           value: 'true'
         - name: LOG_LEVEL

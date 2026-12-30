@@ -181,11 +181,12 @@ Apple silicon, and the script works with the bash 3.2 that comes with macOS.
 
 ## Photos
 
-Food photos are files in `/volume1/k8s-homelab/food-tracker-photos` on the NAS, not in Postgres. The app adds
+Food photos are files in `/volume1/k8s-homelab/food-tracker-photos/files` on the NAS, not in Postgres. The app adds
 and deletes files and never changes one.
 
 - **The NAS has the only copy, unencrypted.** The daily backup doesn't include photos, and anyone who can open the
   NAS share can see them. The owner accepts both.
+- **The app's user (10001) owns `files`.** An init container makes it with mode 2755: other users only read.
 - **If the NAS goes down while the app runs,** the rest of the app works; opening or saving a photo waits for
   the NAS, so the app sets its own time limit and answers with an error.
 - **If the NAS is down when the app starts,** the app waits until the NAS is back.
