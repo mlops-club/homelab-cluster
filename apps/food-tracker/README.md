@@ -179,7 +179,18 @@ container. It never touches the cluster and writes no decrypted file.
 The first run downloads the Postgres image, so the machine needs internet once. The image exists for Intel and for
 Apple silicon, and the script works with the bash 3.2 that comes with macOS.
 
+## Photos
+
+Food photos are files in `/volume1/k8s-homelab/food-tracker-photos` on the NAS, not in Postgres. The app adds
+and deletes files and never changes one.
+
+- **The NAS has the only copy, unencrypted.** The daily backup doesn't include photos, and anyone who can open the
+  NAS share can see them. The owner accepts both.
+- **If the NAS goes down while the app runs,** the rest of the app works; opening or saving a photo waits for
+  the NAS, so the app sets its own time limit and answers with an error.
+- **If the NAS is down when the app starts,** the app waits until the NAS is back.
+
 ## Remove
 
 Deleting the namespace deletes the app. The database's volume on `cluster-node-3` and the backups on the NAS
-stay (reclaim policy `Retain`) until an admin deletes them.
+stay, and so do the photos (reclaim policy `Retain`) until an admin deletes them.
