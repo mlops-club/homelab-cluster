@@ -6,15 +6,15 @@
     built elsewhere.
 
 **Overview**: A web app with its own sign-in and one Postgres database, at https://food.priv.mlops-club.org,
-    reachable over Tailscale only. The database is on the disk of `cluster-node-3`; a daily encrypted backup
-    goes to the NAS.
+    reachable over Tailscale only. The database is on the disk of `cluster-node-3`; a daily backup goes to
+    the NAS.
 
 **Dependencies**: Harbor project `food-tracker`, `traefik-private`, StorageClasses `local-path-retain` and
-    `nas-nfs-retain` (`apps/k2/storage-classes.yaml`), the owner's age key
+    `nas-nfs-retain` (`apps/k2/storage-classes.yaml`)
 
 **Exports**: Namespace `food-tracker`, https://food.priv.mlops-club.org
 
-**Related**: `access.yaml`, `manifest.yaml`, `deploy.sh`, `backup.yaml`, `backup/`
+**Related**: `access.yaml`, `manifest.yaml`, `deploy.sh`, `backup.yaml`, `restore-test-job.yaml`
 
 ---
 
@@ -25,12 +25,12 @@ flowchart LR
   browser[Browser on Tailscale] --> traefik[traefik-private] --> app[food-tracker :8000]
   app --> pg[(Postgres, disk of cluster-node-3)]
   job[Daily backup job] --> pg
-  job -- encrypted with age --> nas[(NAS)]
+  job --> nas[(NAS)]
 ```
 
 - **Network:** only `traefik-private` reaches the app, and only the app and the backup reach Postgres. No pod
   reaches the internet.
-- **amd64 only:** both images are built for `linux/amd64`, and the pods are pinned to amd64 nodes.
+- **amd64 only:** the app image is built for `linux/amd64`, and its pods are pinned to amd64 nodes.
 - **If `cluster-node-3` is off, the app is down.** Postgres files can't be on the NAS, because NFS file locking
   isn't safe for them.
 
@@ -91,22 +91,18 @@ kubectl -n food-tracker wait --for=condition=complete job/catalog-load --timeout
 kubectl -n food-tracker logs job/catalog-load        # "... foods in the database"
 ```
 
-## First Account
+## Accounts
 
-Sign-up is closed. To create an account, open it, create the account, and close it again:
-
-```bash
-kubectl -n food-tracker set env deployment/food-tracker SIGN_UP=open
-kubectl -n food-tracker set env deployment/food-tracker SIGN_UP=closed
-```
-
-`deploy.sh` also closes it.
+Sign-up is open: anyone who can open the address can create an account. Passwords are stored as salted Argon2id
+hashes. To close sign-up, set `SIGN_UP` to `closed` in `manifest.yaml` and deploy; existing accounts keep working.
 
 ## Backup
 
-Every day at 10:00 UTC, a job dumps the database, reads the dump back, encrypts it and writes it to
-`/volume1/k8s-homelab/food-tracker-backup/archives` on the NAS. The newest 14 backups are kept, so at worst a day
-of entries is lost.
+Every day at 10:00 UTC, a job dumps the database to `/volume1/k8s-homelab/food-tracker-backup/archives` on the NAS
+and reads the dump back. The newest 14 backups are kept, so at worst a day of entries is lost.
+
+**The backups aren't encrypted,** by the owner's decision: whoever can read that folder can read everything people
+entered. Passwords are in them only as salted hashes.
 
 > **A failed backup alerts nobody.** Check the date of the latest good backup yourself:
 
@@ -121,33 +117,34 @@ kubectl -n food-tracker get jobs
 kubectl -n food-tracker logs job/<name>
 ```
 
-**Turn it on:** put the owner's public key (`age1...`) in `AGE_RECIPIENT` in `backup.yaml`; until then every
-backup fails. Build `backup/Dockerfile`, push it with the tag named in `backup.yaml`, and apply:
-
-```bash
-kubectl apply -f apps/food-tracker/backup.yaml
-```
+**Turn it on:** `kubectl apply -f apps/food-tracker/backup.yaml`
 
 **Make a backup by hand:**
 
 ```bash
 kubectl -n food-tracker create job --from=cronjob/backup backup-manual-1
 kubectl -n food-tracker wait --for=condition=complete job/backup-manual-1 --timeout=15m
+kubectl -n food-tracker logs job/backup-manual-1
 kubectl -n food-tracker delete job backup-manual-1
+```
+
+### Test a Backup
+
+Restores the newest backup into a throwaway Postgres inside the job's pod, and compares the row counts with the live
+database. It never changes the live database, and its copy goes away with the pod:
+
+```bash
+kubectl create -f apps/food-tracker/restore-test-job.yaml
+kubectl -n food-tracker wait --for=condition=complete job/restore-test --timeout=15m
+kubectl -n food-tracker logs job/restore-test        # "OK: ... can be restored"
+kubectl -n food-tracker delete job restore-test
 ```
 
 ## Restore
 
-Needs cluster admin and the owner's private age key. The key never goes to the cluster or the NAS. Work on the
-owner's own machine, with a backup copied from the NAS:
+Needs cluster admin and a backup copied from the NAS, here `food.dump`:
 
-1. Decrypt it. This file is readable by anyone who gets it, so delete it at the end:
-
-   ```bash
-   age -d -i <private key file> <backup>.dump.age > food.dump
-   ```
-
-2. Stop the app and load the backup into a new database:
+1. Stop the app and load the backup into a new database:
 
    ```bash
    kubectl -n food-tracker scale deployment/food-tracker --replicas=0
@@ -155,29 +152,14 @@ owner's own machine, with a backup copied from the NAS:
    kubectl -n food-tracker exec -i postgres-0 -- pg_restore -U postgres --exit-on-error --no-owner --role=food -d food_restored < food.dump
    ```
 
-3. When that has succeeded, swap the databases. The old one stays as `food_old`:
+2. When that has succeeded, swap the databases. The old one stays as `food_old`:
 
    ```bash
    kubectl -n food-tracker exec postgres-0 -- psql -U postgres \
      -c 'ALTER DATABASE food RENAME TO food_old' -c 'ALTER DATABASE food_restored RENAME TO food'
    ```
 
-4. Start the app with the matching version: `./apps/food-tracker/deploy.sh <image tag>`.
-
-### Test a Backup
-
-On the machine that has the private key, with `age` and Docker or Podman. Copy a backup and its `.sha256` file from
-the NAS into one folder, then:
-
-```bash
-./apps/food-tracker/backup/restore-test.sh <backup>.dump.age <private key file>
-```
-
-The script restores into a throwaway Postgres container without network, prints the rows per table, and removes the
-container. It never touches the cluster and writes no decrypted file.
-
-The first run downloads the Postgres image, so the machine needs internet once. The image exists for Intel and for
-Apple silicon, and the script works with the bash 3.2 that comes with macOS.
+3. Start the app with the matching version: `./apps/food-tracker/deploy.sh <image tag>`.
 
 ## Photos
 

@@ -1,0 +1,82 @@
+# restore-test-job.yaml
+# Purpose: Prove that the newest backup of the food-tracker database can be restored
+# Scope: One Job in namespace food-tracker; reads the backup folder, never changes the live database
+# Overview: Checks the backup's checksum, restores it into a throwaway Postgres inside this pod, and compares the row
+#     count of every table with the live database. The pod's copy is removed with the pod. Logs counts, never content.
+# Dependencies: backup.yaml applied (script restore-test.sh, claim backup) and at least one backup
+# Usage: kubectl create -f apps/food-tracker/restore-test-job.yaml (README.md, Test a Backup)
+# Related: backup.yaml, README.md (Backup)
+apiVersion: batch/v1
+kind: Job
+metadata:
+  labels:
+    app.kubernetes.io/part-of: food-tracker
+  name: restore-test
+  namespace: food-tracker
+spec:
+  activeDeadlineSeconds: 1800
+  backoffLimit: 0
+  template:
+    metadata:
+      labels:
+        app: restore-test
+        app.kubernetes.io/part-of: food-tracker
+        food-tracker/postgres-client: 'true'
+    spec:
+      automountServiceAccountToken: false
+      restartPolicy: Never
+      securityContext:
+        fsGroup: 999
+        fsGroupChangePolicy: OnRootMismatch
+        runAsGroup: 999
+        runAsNonRoot: true
+        runAsUser: 999
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+      - name: restore-test
+        # The same image as the database in manifest.yaml, so the versions match.
+        image: docker.io/library/postgres:17.12-bookworm@sha256:b05ed042e6779f57c6a9b67eb475035c254a7ac8b6dfb1280491aa5bd83da3b8
+        command: [bash, /scripts/restore-test.sh]
+        env:
+        - name: PGHOST
+          value: postgres
+        - name: PGUSER
+          value: food
+        - name: PGDATABASE
+          value: food
+        - name: PGPASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: postgres
+              key: password
+        resources:
+          requests:
+            cpu: 100m
+            memory: 64Mi
+          limits:
+            memory: 1Gi
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop: [ALL]
+          readOnlyRootFilesystem: true
+        volumeMounts:
+        - mountPath: /backup
+          name: backup
+          readOnly: true
+        - mountPath: /scratch
+          name: scratch
+        - mountPath: /scripts
+          name: scripts
+      volumes:
+      - name: backup
+        persistentVolumeClaim:
+          claimName: backup
+          readOnly: true
+      - name: scratch
+        emptyDir:
+          sizeLimit: 10Gi
+      - name: scripts
+        configMap:
+          name: backup

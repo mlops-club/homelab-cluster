@@ -1,20 +1,85 @@
 # backup.yaml
-# Purpose: Daily encrypted backup of the food-tracker database to the NAS
+# Purpose: Daily backup of the food-tracker database to the NAS, not encrypted
 # Scope: ConfigMap, PersistentVolumeClaim and CronJob in namespace food-tracker
-# Overview: Every day at 10:00 UTC a pod dumps the database, reads the whole dump back, encrypts it with age
-#     and writes it to the NAS. The newest 14 backups are kept. Any error fails the job, and nobody is told
-#     about a failed job (README.md, Backup). The job fails until AGE_RECIPIENT holds a real age public key;
-#     the private key stays with the owner, outside the cluster, git and the NAS.
+# Overview: Every day at 10:00 UTC a pod dumps the database to the NAS and reads the whole dump back. The newest 14
+#     backups are kept, and older ones are removed only after a good backup. Any error fails the job, and nobody is
+#     told about a failed job (README.md, Backup). The dumps hold everything people entered, readable to whoever
+#     can read the NAS folder. Logs hold sizes and counts, never content.
 # Dependencies: manifest.yaml applied (its NetworkPolicies let this pod reach Postgres), StorageClass
-#     nas-nfs-retain (apps/k2/storage-classes.yaml), Secrets postgres and harbor-creds, image backup
-#     (backup/Dockerfile)
-# Interfaces: ConfigMap backup: AGE_RECIPIENT (public key, safe to commit), KEEP (backups kept)
+#     nas-nfs-retain (apps/k2/storage-classes.yaml), Secret postgres
+# Interfaces: ConfigMap backup: backup.sh, and restore-test.sh for restore-test-job.yaml. Variable KEEP (default 14)
 # Usage: kubectl apply -f apps/food-tracker/backup.yaml
-# Related: backup/backup.sh, manifest.yaml, README.md (Backup)
+# Related: restore-test-job.yaml, manifest.yaml, README.md (Backup)
 apiVersion: v1
 data:
-  AGE_RECIPIENT: REPLACE_WITH_THE_OWNERS_AGE_PUBLIC_KEY
-  KEEP: '14'
+  backup.sh: |
+    set -euo pipefail
+    umask 077
+    trap 'echo "BACKUP FAILED: error in line ${LINENO}" >&2' ERR
+    fail() { echo "BACKUP FAILED: $1" >&2; exit 1; }
+    keep="${KEEP:-14}"
+    dest="${DEST:-/backup}/archives"
+    [[ "${keep}" =~ ^[1-9][0-9]*$ ]] || fail "KEEP must be 1 or more"
+
+    # The network rules reach a new pod after a few seconds.
+    for attempt in {1..30}; do
+      pg_isready --quiet --timeout=3 && break
+      [[ "${attempt}" -lt 30 ]] || fail "Postgres doesn't answer"
+      sleep 2
+    done
+
+    mkdir -p "${dest}"
+    find "${dest}" -maxdepth 1 -name '*.partial' -mmin +1440 -delete
+    name="food-tracker-$(date -u +%Y%m%dT%H%M%SZ).dump"
+    partial="${dest}/${name}.partial"
+    trap 'rm -f -- "${partial}"' EXIT
+    pg_dump --format=custom --file="${partial}"
+    sync "${partial}"
+    pg_restore --file=/dev/null "${partial}"
+    tables="$(pg_restore --list "${partial}" | grep -c ' TABLE DATA ' || true)"
+    [[ "${tables}" -gt 0 ]] || fail "the dump has no tables: wrong or empty database?"
+    digest="$(sha256sum <"${partial}" | cut -d' ' -f1)"
+    echo "${digest}  ${name}" >"${dest}/${name}.sha256"
+    mv -- "${partial}" "${dest}/${name}"
+    echo "wrote ${name}: $(stat -c %s "${dest}/${name}") bytes, ${tables} tables"
+
+    mapfile -t backups < <(find "${dest}" -maxdepth 1 -name 'food-tracker-*.dump' -printf '%f\n' | sort -r)
+    for old in "${backups[@]:keep}"; do
+      rm -- "${dest}/${old}"
+      rm -f -- "${dest}/${old}.sha256"
+      echo "removed ${old}"
+    done
+    echo "OK: $((${#backups[@]} < keep ? ${#backups[@]} : keep)) backups kept (limit ${keep})"
+  restore-test.sh: |
+    set -euo pipefail
+    umask 077
+    trap 'echo "RESTORE TEST FAILED: error in line ${LINENO}" >&2' ERR
+    src="${DEST:-/backup}/archives"
+    file="$(find "${src}" -maxdepth 1 -name 'food-tracker-*.dump' -printf '%f\n' | sort | tail -n 1)"
+    [[ -n "${file}" ]] || { echo "RESTORE TEST FAILED: no backup found" >&2; exit 1; }
+    [[ "$(sha256sum <"${src}/${file}" | cut -d' ' -f1)" == "$(cut -d' ' -f1 <"${src}/${file}.sha256")" ]] \
+      || { echo "RESTORE TEST FAILED: the checksum of ${file} doesn't match" >&2; exit 1; }
+    echo "${file}: checksum ok"
+
+    # A throwaway Postgres in this pod, without network, removed with the pod.
+    throwaway=(env -u PGPASSWORD PGHOST=/scratch PGUSER=postgres)
+    initdb --pgdata=/scratch/data --username=postgres --auth=trust >/dev/null
+    pg_ctl --pgdata=/scratch/data --log=/scratch/log --wait \
+      --options="-c listen_addresses='' -c unix_socket_directories=/scratch -c fsync=off" start >/dev/null
+    "${throwaway[@]}" PGDATABASE=postgres createdb restore_test
+    "${throwaway[@]}" pg_restore --exit-on-error --no-owner --dbname=restore_test "${src}/${file}"
+
+    query="SELECT format('SELECT %L, count(*) FROM %I.%I', tablename, schemaname, tablename)
+      FROM pg_tables WHERE schemaname = 'public' ORDER BY 1 \\gexec"
+    count() { "$@" psql -X --no-align --tuples-only --field-separator=': ' --set=ON_ERROR_STOP=1 <<<"${query}"; }
+    count "${throwaway[@]}" PGDATABASE=restore_test >/scratch/restored
+    count env >/scratch/live
+    [[ -s /scratch/restored ]]
+    cat /scratch/restored
+    diff /scratch/live /scratch/restored >/scratch/diff && echo "the live database has the same row counts" \
+      || { echo "row counts that differ, live (<) and restored (>); normal if the app was used since:"; cat /scratch/diff; }
+    pg_ctl --pgdata=/scratch/data --mode=immediate stop >/dev/null
+    echo "OK: ${file} can be restored"
 kind: ConfigMap
 metadata:
   labels:
@@ -62,11 +127,6 @@ spec:
             food-tracker/postgres-client: 'true'
         spec:
           automountServiceAccountToken: false
-          # The image is linux/amd64 only.
-          nodeSelector:
-            kubernetes.io/arch: amd64
-          imagePullSecrets:
-          - name: harbor-creds
           restartPolicy: Never
           securityContext:
             fsGroup: 999
@@ -78,7 +138,9 @@ spec:
               type: RuntimeDefault
           containers:
           - name: backup
-            image: cr.priv.mlops-club.org/food-tracker/backup:1-pg17.12-age1.4.0
+            # The same image as the database in manifest.yaml, so pg_dump matches the server.
+            image: docker.io/library/postgres:17.12-bookworm@sha256:b05ed042e6779f57c6a9b67eb475035c254a7ac8b6dfb1280491aa5bd83da3b8
+            command: [bash, /scripts/backup.sh]
             env:
             - name: PGHOST
               value: postgres
@@ -91,9 +153,8 @@ spec:
                 secretKeyRef:
                   name: postgres
                   key: password
-            envFrom:
-            - configMapRef:
-                name: backup
+            - name: KEEP
+              value: '14'
             resources:
               requests:
                 cpu: 100m
@@ -108,12 +169,12 @@ spec:
             volumeMounts:
             - mountPath: /backup
               name: backup
-            - mountPath: /scratch
-              name: scratch
+            - mountPath: /scripts
+              name: scripts
           volumes:
           - name: backup
             persistentVolumeClaim:
               claimName: backup
-          - name: scratch
-            emptyDir:
-              sizeLimit: 10Gi
+          - name: scripts
+            configMap:
+              name: backup
