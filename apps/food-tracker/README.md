@@ -116,6 +116,20 @@ printf '%s' "${password}" | kubectl -n food-tracker exec -i deployment/food-trac
 unset password
 ```
 
+An admin sees everyone's name and email on the page "People" in the app, and decides there who is approved. Approval
+only matters while `CLOSED_GROUP` is `on`. The admin role is given and taken back by command only. Both commands show
+the account and ask for its number, because anyone can sign up with an email that isn't theirs:
+
+```bash
+kubectl -n food-tracker exec -it deployment/food-tracker -- python -m food_tracker.people admin <email>
+kubectl -n food-tracker exec -it deployment/food-tracker -- python -m food_tracker.people not-admin <email>
+```
+
+`ADMIN_PORTAL` set to `off` removes the page and its addresses, for admins too.
+
+**Going back while the group is closed opens the app.** Versions before `20261231-0f7c7f9` ignore `CLOSED_GROUP`, so
+everyone with an account can use the app there. The owner decides about that first.
+
 ## Backup
 
 Every day at 10:00 UTC, a job dumps the database to `/volume1/k8s-homelab/food-tracker-backup/archives` on the NAS

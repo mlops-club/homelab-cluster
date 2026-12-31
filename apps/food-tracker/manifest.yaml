@@ -348,6 +348,12 @@ spec:
         # open: anyone who can open the address can create an account (README.md, Accounts).
         - name: SIGN_UP
           value: open
+        # on: people with the admin role get the page "People" (README.md, Accounts).
+        - name: ADMIN_PORTAL
+          value: 'on'
+        # off: everyone with an account can use the app. on: only people an admin approved.
+        - name: CLOSED_GROUP
+          value: 'off'
         # Above this size of the whole database, nothing new is saved (README.md, When the Database Is Full).
         - name: DATABASE_LIMIT_GB
           value: '5'
