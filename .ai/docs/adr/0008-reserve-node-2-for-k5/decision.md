@@ -48,7 +48,8 @@ reservation of the Golden Rules Studio
 4. **Memory maximum through limits.** Every workload that is allowed on the node has a memory limit: `k2` 4 GiB,
    Radar 1 GiB, the NFS driver and GPU feature discovery 1 GiB together. That leaves about 5 GiB for K5 and the
    system even when all of them are full. kube-vip and the MetalLB speaker have no limit and use little.
-5. **The studio requests its full 6 GiB limit** and prefers `cluster-node-3`, with `cluster-node-1` as the second choice.
+5. **The studio requests its full 6 GiB limit** and may run only on `cluster-node-1` or `cluster-node-3`. It prefers
+   `cluster-node-3`.
 6. **The repository sets the taint in both cases:** `k3s_node_taint` in the Ansible inventory when a cluster is built from
    scratch, `reserve.sh` on a running cluster. Neither the control plane nor k3s is touched on a running cluster.
    The inventory also gives the MetalLB speaker its toleration (`metal_lb_speaker_extra_tolerations`); a running
@@ -62,6 +63,7 @@ reservation of the Golden Rules Studio
 | `PreferNoSchedule` | Only a preference: pods still land there when the other nodes look full |
 | `node-role.kubernetes.io/control-plane:NoSchedule` | Fits nodes 1 and 3 just as well, and CoreDNS, metrics-server and the GPU operator tolerate it |
 | Only a rule on the studio | The next workload lands there again |
+| A studio rule that only excludes `cluster-node-2` | The studio could land on `cluster-node-4`, which isn't always online |
 | The OpenTelemetry gateway collector on this node | Observability is welcome here, but the collector uses about 1.8 GiB, over half of what the studio frees. It stays on the other nodes, with a 3 GiB limit |
 | A memory cap for all pods in the kubelet (`system-reserved`) | Needs a k3s restart on a control-plane node, and the limits already set a maximum |
 | Only the Ansible inventory | k3s applies `--node-taint` only when a node first registers, so a running node needs `kubectl taint` |
@@ -73,7 +75,8 @@ reservation of the Golden Rules Studio
 - `cluster-node-5` (arm64) attracts more pods, so an amd64-only image needs its `nodeSelector`.
 - A pod that must run on `cluster-node-2` needs the toleration in its manifest, and in the list in `reserve.sh`, and a memory limit.
   `reserve.sh` refuses the taint while a DaemonSet with a pod on the node lacks it.
-- The studio can't get much more than 6 GiB on nodes 1 or 3 beside their other services.
+- The studio can't get much more than 6 GiB on nodes 1 or 3 beside their other services. If neither has
+  6 GiB unreserved, its pod stays `Pending`.
 - Pebble and the studio are deployed from outside this repository. After a rebuild of the cluster their settings from
   steps 1 and 5 apply only if those deployments carry them.
 

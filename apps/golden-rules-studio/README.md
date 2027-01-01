@@ -7,8 +7,8 @@ own repository
 
 **Overview**: `cluster-node-2` is reserved for K5
     ([ADR 0008](../../.ai/docs/adr/0008-reserve-node-2-for-k5/decision.md)). A node affinity on the studio's
-    Deployment excludes that node and prefers `cluster-node-3`. The memory request equals the 6 GiB limit, so
-    the scheduler doesn't promise the same memory to other pods.
+    Deployment allows only `cluster-node-1` and `cluster-node-3`, and prefers `cluster-node-3`. The memory
+    request equals the 6 GiB limit, so the scheduler doesn't promise the same memory to other pods.
 
 **Dependencies**: `kubectl` with patch rights on the Deployment
 
@@ -30,8 +30,10 @@ is going.
 ## Memory
 
 At its 6 GiB limit Kubernetes kills and restarts the studio. A higher limit doesn't fit beside the other
-services on `cluster-node-1` or `cluster-node-3` (12 GB each, both run etcd); it needs `cluster-node-4` (32 GB)
-or fewer services on one of them.
+services on `cluster-node-1` or `cluster-node-3` (12 GB each, both run etcd); it needs fewer
+services on one of them, or another node in the rule.
+
+If neither node has 6 GiB unreserved, the studio's pod stays `Pending`. It doesn't start on another node.
 
 ## Deployments with kubectl
 
