@@ -80,6 +80,12 @@ spec:
   mode: deployment
   replicas: 1
   serviceAccount: otel-collector
+  # Uses about 1.8 GiB. The limit protects the other services on its node.
+  resources:
+    requests:
+      memory: 2Gi
+    limits:
+      memory: 3Gi
   # Inject the Better Stack source token from a Secret the helmfile presync
   # hook creates. The Collector reads it as ${env:BETTERSTACK_SOURCE_TOKEN}
   # in the exporters section below.

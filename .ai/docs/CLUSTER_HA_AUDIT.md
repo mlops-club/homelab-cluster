@@ -26,7 +26,7 @@
 | Node | Role | LAN IP | Notes |
 |------|------|--------|-------|
 | cluster-node-1 | control-plane, etcd | 192.168.50.96 | Hosts local-path state for Jellyfin, Immich Postgres, Navidrome |
-| cluster-node-2 | control-plane, etcd | 192.168.50.226 | Hosts local-path state for k2, Radar, Immich ML cache |
+| cluster-node-2 | control-plane, etcd | 192.168.50.226 | Reserved for K5 ([ADR 0008](adr/0008-reserve-node-2-for-k5/decision.md)). Hosts local-path state for k2, Radar |
 | cluster-node-3 | control-plane, etcd | 192.168.50.94 | Hosts local-path state for Audiobookshelf |
 | cluster-node-4 | worker (GPU) | 192.168.50.102 | Hosts local-path / hostPath state for Retrom, Open WebUI, Ollama model cache. Was NotReady when the audit ran, so Retrom was down |
 | cluster-node-5 | worker (arm64, MacBook Pro VM) | 192.168.50.136 | Added after the audit ([ADR 0006](adr/0006-macbook-cluster-node/decision.md)); Wi-Fi uplink. Full hardware inventory: [NODE_REGISTRY.md](NODE_REGISTRY.md) |
@@ -47,7 +47,6 @@ until a person fixes the node.
 |---------|----------|------------------|----------------|
 | **Jellyfin** (`jellyfin`) | cluster-node-1 | <ul><li>`config` PVC (SQLite library DB, users, favorites, watch state) is `local-path` on node-1</li><li>`cache` PVC (transcode/image cache) is `local-path` on node-1</li><li>`replicas: 1`; Jellyfin cannot run active-active (single SQLite writer)</li><li>`RollingUpdate` strategy would briefly run two pods against one DB if `config` were on shared storage</li></ul> | <ul><li>Move `config` to replicated block storage (Longhorn RWO, 3 replicas). If NFS is used instead, mount with NFSv4.1 and locking enabled, never `nolock`</li><li>Replace the `cache` PVC with an `emptyDir` (all of it can be regenerated)</li><li>Set `strategy: Recreate`</li><li>Add `tolerationSeconds: 30` for `not-ready`/`unreachable` so failover takes about a minute</li></ul> |
 | **Immich Postgres** (`immich/immich-postgres`) | cluster-node-1 | <ul><li>`postgres-data` PVC (all photo metadata, albums, faces, users) is `local-path` on node-1</li><li>Single Postgres instance, no replica</li><li>When it is down, `immich-server` is effectively down even though it runs elsewhere</li></ul> | <ul><li>Best: run Postgres with CloudNativePG (primary + 1 streaming replica, anti-affinity across nodes, automatic failover). Each instance can stay on local-path storage</li><li>Simpler: move `postgres-data` to Longhorn and keep `Recreate`</li><li>Add scheduled `pg_dump` backups to the NAS either way</li></ul> |
-| **Immich ML** (`immich/immich-machine-learning`) | cluster-node-2 | <ul><li>`ml-cache` PVC (downloaded models) is `local-path` on node-2</li><li>The data is only a cache, but the PV's node affinity still pins the pod</li></ul> | <ul><li>Replace with `emptyDir` (models re-download on start), or put the cache on `nas-nfs`</li></ul> |
 | **Navidrome** (`navidrome`) | cluster-node-1 | <ul><li>`data` PVC (SQLite DB: users, playlists, play counts, stars) is `local-path` on node-1</li><li>`replicas: 1` (single SQLite writer)</li></ul> | <ul><li>Move `data` to Longhorn RWO; keep `Recreate`</li><li>Lower the unreachable toleration to 30s</li></ul> |
 | **Audiobookshelf** (`audiobookshelf`) | cluster-node-3 | <ul><li>`config` PVC (SQLite DB: users, listening progress, bookmarks) is `local-path` on node-3</li><li>`metadata` PVC (covers, cached metadata) is `local-path` on node-3</li><li>`replicas: 1`, `RollingUpdate`</li></ul> | <ul><li>Move `config` to Longhorn RWO</li><li>Move `metadata` to Longhorn or `nas-nfs` (no DB in it)</li><li>Switch to `strategy: Recreate`</li></ul> |
 | **Retrom** (`retrom`) | cluster-node-4 | <ul><li>`config` and `data` PVCs are `local-path` on node-4, the GPU worker that is down most often</li><li>Retrom does not need a GPU, but its state ended up on the GPU node</li><li>`retrom-postgres` is on NFS (not node-bound), but it is mounted with `nolock` (see cross-cutting section)</li></ul> | <ul><li>Move `config` and `data` to Longhorn (or `nas-nfs` if they contain no SQLite)</li><li>Keep non-GPU workloads off node-4: add a `nvidia.com/gpu` `NoSchedule` taint to node-4</li></ul> |
@@ -256,7 +255,7 @@ with it.
 1. **Fix the API endpoint**: move the kube-vip VIP into `192.168.50.0/24` and point kubeconfigs at it.
 2. **Lower eviction tolerations** to 30s cluster-wide (one K3s flag change; speeds up recovery for every Tier 2 service).
 3. **Make CoreDNS, traefik-private, traefik-public and cloudflared 2-replica** with spread and PDBs.
-4. **Install Longhorn** and migrate Jellyfin, Navidrome, Audiobookshelf, Retrom, k2 and Radar state; convert pure caches (`jellyfin/cache`, `immich/ml-cache`) to `emptyDir`.
+4. **Install Longhorn** and migrate Jellyfin, Navidrome, Audiobookshelf, Retrom, k2 and Radar state; convert pure caches (`jellyfin/cache`) to `emptyDir`.
 5. **Move Immich Postgres to CloudNativePG** (or Longhorn) with NAS backups.
 6. **Taint node-4** for GPU-only workloads; move Open WebUI off it.
 7. **Document the `out-of-service` taint** procedure for dead nodes.

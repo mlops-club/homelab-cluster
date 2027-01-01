@@ -111,8 +111,8 @@ Immich runs as 4 microservices in the `immich` Kubernetes namespace:
 
 | Component | Image | Role |
 |-----------|-------|------|
-| **immich-server** | `ghcr.io/immich-app/immich-server:release` | NestJS API server, web UI, and async job runner (thumbnails, transcoding) |
-| **immich-machine-learning** | `ghcr.io/immich-app/immich-machine-learning:release` | Python/FastAPI service for face detection, CLIP embeddings, object recognition |
+| **immich-server** | `ghcr.io/immich-app/immich-server`, pinned to v2.7.5 | NestJS API server, web UI, and async job runner (thumbnails, transcoding) |
+| **immich-machine-learning** | `ghcr.io/immich-app/immich-machine-learning`, pinned to v2.7.5 | Python/FastAPI service for face detection, CLIP embeddings, object recognition |
 | **immich-postgres** | `ghcr.io/immich-app/postgres:14-vectorchord0.4.3-pgvectors0.2.0` | PostgreSQL with VectorChord extension for vector similarity search |
 | **immich-valkey** | `valkey/valkey:8-alpine` | Redis-compatible BullMQ job queue |
 
@@ -152,8 +152,7 @@ UGOS NAS (100.117.142.58)
             └── encoded-video/           Transcoded video files
 
 K3s Node (local NVMe/SSD via local-path-provisioner)
-├── postgres-data (20Gi)             ◀── PostgreSQL database
-└── ml-cache (10Gi)                  ◀── Downloaded ML models (~1.5GB)
+└── postgres-data (20Gi)             ◀── PostgreSQL database
 ```
 
 ### Why This Split?
@@ -162,7 +161,7 @@ K3s Node (local NVMe/SSD via local-path-provisioner)
 |--------|-------------|-----------|
 | Photo/video library | **NFS** (static PV on NAS) | Large media files need expandable shared storage on the NAS |
 | PostgreSQL data | **local-path** (node SSD) | PostgreSQL requires POSIX file locking. **NFS will corrupt the database.** |
-| ML model cache | **local-path** (node SSD) | Performance; models auto-redownload if lost |
+| ML model cache | **emptyDir** | Not tied to a node; the models (~1.5 GB) download again after a restart |
 
 > **WARNING**: Never move PostgreSQL to NFS storage. NFS does not support the POSIX file
 > locking that PostgreSQL requires, and data corruption will occur silently.

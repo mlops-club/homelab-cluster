@@ -58,8 +58,8 @@ k3s_token: some-SUPER-DEDEUPER-secret-password
 # it for each of your hosts, though.
 k3s_node_ip: "{{ ansible_facts[(cilium_iface | default(calico_iface | default(flannel_iface)))]['ipv4']['address'] }}"
 
-# Disable the taint manually by setting: k3s_master_taint = false
-k3s_master_taint: "{{ true if groups['node'] | default([]) | length >= 1 else false }}"
+# The servers also run workloads, so they get no control-plane taint.
+k3s_master_taint: false
 
 # these arguments are recommended for servers as well as agents:
 extra_args: >-
@@ -71,6 +71,7 @@ extra_args: >-
 extra_server_args: >-
   {{ extra_args }}
   {{ '--node-taint node-role.kubernetes.io/master=true:NoSchedule' if k3s_master_taint else '' }}
+  {{ '--node-taint ' + k3s_node_taint if k3s_node_taint is defined else '' }}
   {% if calico_iface is defined or cilium_iface is defined %}
   --flannel-backend=none
   --disable-network-policy
@@ -110,6 +111,13 @@ metal_lb_mode: layer2
 # image tag for metal lb
 metal_lb_speaker_tag_version: v0.14.8
 metal_lb_controller_tag_version: v0.14.8
+
+# tolerations the speaker gets beside those in MetalLB's manifest, so that it also runs on cluster-node-2
+metal_lb_speaker_extra_tolerations:
+  - key: dedicated
+    operator: Equal
+    value: k5
+    effect: NoSchedule
 
 # metallb ip range for load balancer
 metal_lb_ip_range: 192.168.50.200-192.168.50.220

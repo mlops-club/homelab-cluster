@@ -49,6 +49,9 @@ moved to another node. Therefore:
 
 ## Per-node notes
 
+- **cluster-node-2** is reserved for K5, its agents and builds, which run outside Kubernetes
+  ([ADR 0008](adr/0008-reserve-node-2-for-k5/decision.md)). Its taint `dedicated=k5:NoSchedule` admits only
+  observability, networking and the K5 deployment `k2`; `nodes/cluster-node-2/reserve.sh status` shows it.
 - **cluster-node-4** is often NotReady; GPU workloads are bound to it. See `gpu-operator/README.md`
   and the HA audit.
 - **cluster-node-5** has 4 GiB (about 3.3 GiB for pods), so it can hardly take over work from other nodes. The

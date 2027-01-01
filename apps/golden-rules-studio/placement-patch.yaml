@@ -1,0 +1,34 @@
+# Purpose: Run the Golden Rules Studio on cluster-node-3 or cluster-node-1 with its full memory reserved
+# Scope: Deployment golden-rules-studio in namespace golden-rules-studio (placement and memory request)
+# Overview: Strategic merge patch. cluster-node-2 is reserved for K5, so the studio runs only
+#     on cluster-node-1 or cluster-node-3. Of the two, cluster-node-3 is preferred because it has more free
+#     memory. The memory request equals the studio's 6 GiB limit: the scheduler then keeps that much free of
+#     other requests, and the studio is among the last pods to be stopped when a node runs short.
+# Dependencies: The Deployment exists; it is deployed from the studio's own repository
+# Related: placement.sh, README.md, .ai/docs/adr/0008-reserve-node-2-for-k5/decision.md
+spec:
+  template:
+    spec:
+      containers:
+        - name: golden-rules-studio
+          resources:
+            requests:
+              memory: 6Gi
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - key: kubernetes.io/hostname
+                    operator: In
+                    values:
+                      - cluster-node-1
+                      - cluster-node-3
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              preference:
+                matchExpressions:
+                  - key: kubernetes.io/hostname
+                    operator: In
+                    values:
+                      - cluster-node-3

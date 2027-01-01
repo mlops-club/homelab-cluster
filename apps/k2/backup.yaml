@@ -86,6 +86,12 @@ spec:
           # The image is linux/amd64 only (README.md, Architecture).
           nodeSelector:
             kubernetes.io/arch: amd64
+          tolerations:
+          # cluster-node-2 is reserved for K5 (.ai/docs/adr/0008-reserve-node-2-for-k5/decision.md)
+          - key: dedicated
+            operator: Equal
+            value: k5
+            effect: NoSchedule
           automountServiceAccountToken: false
           containers:
           - env:
